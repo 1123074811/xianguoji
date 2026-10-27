@@ -1,4 +1,6 @@
 # O-3: Docker Compose 部署
+name: xianguoji
+
 services:
   app:
     build: ./xianguoji-server

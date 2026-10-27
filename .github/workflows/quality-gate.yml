@@ -32,6 +32,9 @@ jobs:
       - name: Compile test sources
         run: mvn -B test-compile
 
+      - name: Order lifecycle and health regression tests
+        run: mvn -B -Dtest=OrderServiceImplTest,StockRedisHelperTest,GroupBuyServiceTest,HealthEndpointTest test
+
   merchant-front:
     name: Merchant Frontend
     runs-on: ubuntu-latest

@@ -7,7 +7,7 @@ WORKDIR /app
 
 COPY target/xianguoji-server-1.0.0.jar app.jar
 
-RUN chown app:app app.jar
+RUN mkdir -p /var/log/xianguoji /data/xianguoji/upload     && chown app:app app.jar /var/log/xianguoji /data/xianguoji/upload
 
 USER app
 
