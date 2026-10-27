@@ -1,61 +1,44 @@
-/**
- * TC-FE-U-RTR-001: 路由守卫测试
- * - 未登录跳 login
- * - 已登录访问 login 跳首页
- */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { request } from '@/api/request'
 
-// Mock localStorage
-const localStorageMock = (() => {
-  let store: Record<string, string> = {}
-  return {
-    getItem: vi.fn((key: string) => store[key] || null),
-    setItem: vi.fn((key: string, val: string) => { store[key] = val }),
-    removeItem: vi.fn((key: string) => { delete store[key] }),
-    clear: vi.fn(() => { store = {} }),
-  }
-})()
-vi.stubGlobal('localStorage', localStorageMock)
+const session = vi.hoisted(() => ({ token: '', userInfo: null, logout: vi.fn(), setToken: vi.fn() }))
+vi.mock('@/stores/user', () => ({ useUserStore: () => session }))
+vi.mock('@/config/env', () => ({ API_BASE_URL: '/api-test' }))
 
-// We test the guard logic directly without importing the full router
-// (which depends on Vue components that can't be loaded in test env)
-describe('TC-FE-U-RTR-001: 路由守卫逻辑', () => {
-  // Simulating router.beforeEach logic from merchant-front
-  function routeGuard(isLogin: boolean, toPath: string): string | null {
-    const publicPages = ['/login', '/forgot-password']
-    if (publicPages.includes(toPath)) {
-      if (isLogin && toPath === '/login') {
-        return '/dashboard' // redirect logged-in user away from login
-      }
-      return null // allow
-    }
-    if (!isLogin) {
-      return '/login' // redirect to login
-    }
-    return null // allow
-  }
+const requestMock = vi.fn()
+const reLaunch = vi.fn()
 
-  it('TC-FE-U-RTR-001a: 未登录访问受保护页面应跳 login', () => {
-    expect(routeGuard(false, '/dashboard')).toBe('/login')
-    expect(routeGuard(false, '/orders')).toBe('/login')
-    expect(routeGuard(false, '/goods')).toBe('/login')
+describe('用户端实际请求登录失效处理', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    vi.stubGlobal('uni', { request: requestMock, reLaunch, showToast: vi.fn() })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
-  it('TC-FE-U-RTR-001b: 未登录访问 login 页应允许', () => {
-    expect(routeGuard(false, '/login')).toBe(null)
+  it.each([[200, 4010], [200, 4011], [401, 4010]])('HTTP %i / 业务码 %i 清理登录态并跳转用户登录页', async (statusCode, code) => {
+    requestMock.mockImplementation(({ success }) => success({ statusCode, header: {}, data: { code, msg: '登录已失效' } }))
+    await expect(request({ url: '/profile' })).rejects.toMatchObject({ code })
+    expect(session.logout).toHaveBeenCalledOnce()
+    await vi.runAllTimersAsync()
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/login' })
   })
 
-  it('TC-FE-U-RTR-001c: 已登录访问 login 页应跳 dashboard', () => {
-    expect(routeGuard(true, '/login')).toBe('/dashboard')
+  it('匿名请求失败不触发登录跳转', async () => {
+    requestMock.mockImplementation(({ success }) => success({ statusCode: 200, header: {}, data: { code: 4010 } }))
+    await expect(request({ url: '/public', anonymous: true })).rejects.toMatchObject({ code: 4010 })
+    await vi.runAllTimersAsync()
+    expect(session.logout).not.toHaveBeenCalled()
+    expect(reLaunch).not.toHaveBeenCalled()
   })
 
-  it('TC-FE-U-RTR-001d: 已登录访问受保护页面应允许', () => {
-    expect(routeGuard(true, '/dashboard')).toBe(null)
-    expect(routeGuard(true, '/orders')).toBe(null)
-  })
-
-  it('TC-FE-U-RTR-001e: 已登录访问 forgot-password 应允许', () => {
-    expect(routeGuard(true, '/forgot-password')).toBe(null)
+  it('正常请求返回业务数据，不触发登录跳转', async () => {
+    requestMock.mockImplementation(({ success }) => success({ statusCode: 200, header: {}, data: { code: 0, data: { count: 3 } } }))
+    await expect(request({ url: '/cart' })).resolves.toEqual({ count: 3 })
+    expect(session.logout).not.toHaveBeenCalled()
+    expect(reLaunch).not.toHaveBeenCalled()
   })
 })

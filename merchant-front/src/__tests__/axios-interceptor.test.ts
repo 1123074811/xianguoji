@@ -4,7 +4,7 @@
  * - 429 提示
  * - 5xx 友好提示
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 
 // Test the interceptor logic pattern
 describe('TC-FE-M-AXIOS-001: 请求拦截', () => {

@@ -402,7 +402,7 @@ import RichEditor from '@/components/rich-editor.vue'
 import { adminPromoApi } from '@/api/modules/promo'
 import { request } from '@/api/request'
 import { resolveImageUrl } from '@/utils/image'
-import type { AdminCategoryVO, AdminProductDetailVO } from '@/api/types/catalog'
+import type { AdminCategoryVO, AdminProductDetailVO, ProductStatus } from '@/api/types/catalog'
 import { toast } from '@/utils/toast'
 
 const route = useRoute()
@@ -424,7 +424,7 @@ const form = ref({
   isRecommend: 0 as 0 | 1,
   supportDelivery: 1 as 0 | 1,
   supportPickup: 1 as 0 | 1,
-  status: 1 as 0 | 1,
+  status: 1 as ProductStatus,
 })
 
 const carouselImages = ref<string[]>([])
@@ -502,11 +502,6 @@ const healthTip = computed(() => {
 })
 
 // ---- 用户端预览 ----
-const previewMainImage = computed(() => {
-  const img = carouselImages.value[0] || form.value.mainImage
-  return img ? resolveImageUrl(img) : ''
-})
-
 const previewCarouselImages = computed(() => {
   const images = carouselImages.value.length ? carouselImages.value : (form.value.mainImage ? [form.value.mainImage] : [])
   return images.map(resolveImageUrl)

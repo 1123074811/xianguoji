@@ -1,56 +1,49 @@
-/**
- * TC-FE-M-RTR-001: 商家端路由守卫测试
- * - 未登录跳 Login
- * - Token 失效跳 Login
- * - 403 跳转
- */
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { installAuthGuard } from '@/router/guard'
 
-// Test the guard logic extracted from router/index.ts
-function merchantRouteGuard(isLogin: boolean, toPath: string): string | null {
-  const publicPages = ['/login', '/forgot-password']
-  if (publicPages.includes(toPath)) {
-    if (isLogin && toPath === '/login') {
-      return '/dashboard'
-    }
-    return null
-  }
-  if (!isLogin) {
-    return '/login'
-  }
-  return null
+const session = vi.hoisted(() => ({ isLogin: false }))
+vi.mock('@/stores/admin', () => ({ useAdminStore: () => session }))
+
+function createTestRouter() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: ['/login', '/forgot-password', '/dashboard', '/orders'].map(path => ({
+      path, component: { render: () => null },
+    })),
+  })
+  installAuthGuard(router)
+  return router
 }
 
-describe('TC-FE-M-RTR-001: 商家端路由守卫', () => {
-  it('TC-FE-M-RTR-001a: 未登录访问 dashboard 应跳 login', () => {
-    expect(merchantRouteGuard(false, '/dashboard')).toBe('/login')
+describe('商家端实际路由守卫', () => {
+  beforeEach(() => { session.isLogin = false })
+
+  it.each(['/dashboard', '/orders'])('未登录导航到 %s 时跳转登录页', async path => {
+    const router = createTestRouter()
+    await router.push(path)
+    expect(router.currentRoute.value.path).toBe('/login')
   })
 
-  it('TC-FE-M-RTR-001b: 未登录访问 orders 应跳 login', () => {
-    expect(merchantRouteGuard(false, '/orders')).toBe('/login')
+  it.each(['/login', '/forgot-password'])('允许访问公共页面 %s', async path => {
+    const router = createTestRouter()
+    await router.push(path)
+    expect(router.currentRoute.value.path).toBe(path)
   })
 
-  it('TC-FE-M-RTR-001c: 未登录访问 login 应允许', () => {
-    expect(merchantRouteGuard(false, '/login')).toBe(null)
+  it('已登录访问登录页跳转工作台', async () => {
+    session.isLogin = true
+    const router = createTestRouter()
+    await router.push('/login')
+    expect(router.currentRoute.value.path).toBe('/dashboard')
   })
 
-  it('TC-FE-M-RTR-001d: 已登录访问 login 应跳 dashboard', () => {
-    expect(merchantRouteGuard(true, '/login')).toBe('/dashboard')
-  })
-
-  it('TC-FE-M-RTR-001e: 已登录访问受保护页面应允许', () => {
-    expect(merchantRouteGuard(true, '/dashboard')).toBe(null)
-    expect(merchantRouteGuard(true, '/orders')).toBe(null)
-    expect(merchantRouteGuard(true, '/goods')).toBe(null)
-    expect(merchantRouteGuard(true, '/settings')).toBe(null)
-  })
-
-  it('TC-FE-M-RTR-001f: 未登录访问 forgot-password 应允许', () => {
-    expect(merchantRouteGuard(false, '/forgot-password')).toBe(null)
-  })
-
-  it('TC-FE-M-RTR-001g: Token 失效（isLogin=false）应跳 login', () => {
-    // Simulating expired token scenario
-    expect(merchantRouteGuard(false, '/analysis')).toBe('/login')
+  it('登录态失效后的下一次导航跳转登录页', async () => {
+    session.isLogin = true
+    const router = createTestRouter()
+    await router.push('/dashboard')
+    session.isLogin = false
+    await router.push('/orders')
+    expect(router.currentRoute.value.path).toBe('/login')
   })
 })

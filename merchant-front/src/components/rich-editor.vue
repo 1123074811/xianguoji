@@ -148,7 +148,7 @@ function isTag(tag: string) {
   const sel = window.getSelection()
   if (!sel || sel.rangeCount === 0) return false
   let node = sel.getRangeAt(0).commonAncestorContainer as Node | null
-  if (node.nodeType === Node.TEXT_NODE) node = node.parentElement
+  if (node?.nodeType === Node.TEXT_NODE) node = node.parentElement
   while (node && node !== editorRef.value) {
     if ((node as HTMLElement).tagName === tag) return true
     node = node.parentElement
@@ -160,7 +160,7 @@ function isList(tag: string) {
   const sel = window.getSelection()
   if (!sel || sel.rangeCount === 0) return false
   let node = sel.getRangeAt(0).commonAncestorContainer as Node | null
-  if (node.nodeType === Node.TEXT_NODE) node = node.parentElement
+  if (node?.nodeType === Node.TEXT_NODE) node = node.parentElement
   while (node && node !== editorRef.value) {
     if ((node as HTMLElement).tagName === 'UL' && tag === 'UL') return true
     if ((node as HTMLElement).tagName === 'OL' && tag === 'OL') return true

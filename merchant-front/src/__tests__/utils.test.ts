@@ -3,7 +3,7 @@
  * - resolveImageUrl
  * - toast 系统
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 
 // ==================== resolveImageUrl ====================
 function resolveImageUrl(path: string | undefined | null, baseUrl = 'http://127.0.0.1:8080'): string {

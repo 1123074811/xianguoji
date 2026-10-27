@@ -2,7 +2,7 @@
  * TC-FE-M-WS-001: WebSocket composable 测试
  * - 连接/断开/重连/心跳
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 
 // We test the WS logic extracted from useWebSocket.ts
 // since the composable depends on Vue lifecycle hooks
@@ -10,7 +10,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 describe('TC-FE-M-WS-001: WebSocket 逻辑', () => {
   describe('重连策略', () => {
     it('TC-FE-M-WS-001a: 指数退避重连 - delay 应随次数增长', () => {
-      const MAX_RECONNECT = 10
       function getDelay(attempts: number): number {
         return Math.min(1000 * Math.pow(2, attempts), 30000)
       }

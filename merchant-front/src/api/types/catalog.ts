@@ -1,3 +1,5 @@
+export type ProductStatus = 0 | 1 | 2 | 3;
+
 export interface AdminProductVO {
   id: number;
   name: string;
@@ -9,7 +11,7 @@ export interface AdminProductVO {
   totalStock: number;
   sales: number;
   isRecommend: 0 | 1;
-  status: 0 | 1;
+  status: ProductStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -28,7 +30,7 @@ export interface AdminProductDetailVO {
   isRecommend: 0 | 1;
   supportDelivery: 0 | 1;
   supportPickup: 0 | 1;
-  status: 0 | 1;
+  status: ProductStatus;
   skuList: AdminSkuVO[];
   carouselImages: string[];
   detailImages: string[];
