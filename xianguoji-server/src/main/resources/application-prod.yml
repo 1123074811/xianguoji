@@ -50,6 +50,9 @@ spring:
           min-idle: 4
 
 xianguoji:
+  # 生产环境禁止自动创建管理员账号，初始账号由运维一次性脚本创建
+  init-admin:
+    enabled: false
   jwt:
     active-kid: ${JWT_ACTIVE_KID:v1}
     secrets:
@@ -85,10 +88,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health
   endpoint:
     health:
-      show-details: when-authorized
+      show-details: never
 
 springdoc:
   api-docs:

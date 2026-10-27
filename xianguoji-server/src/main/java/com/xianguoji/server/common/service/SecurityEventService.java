@@ -1,5 +1,6 @@
 package com.xianguoji.server.common.service;
 
+import com.xianguoji.server.common.redis.RedisCapability;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.connection.stream.MapRecord;
@@ -23,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 public class SecurityEventService {
 
     private final StringRedisTemplate redis;
+    private final RedisCapability redisCapability;
 
     private static final String PREFIX = "xgj:sec:";
     private static final String BAN_PREFIX = PREFIX + "ban:";
@@ -95,20 +97,31 @@ public class SecurityEventService {
     /**
      * 记录安全事件到 Redis Stream
      */
+    /**
+     * 记录安全事件。
+     * Redis Stream 可用时写入 xgj:sec:events 供告警消费者处理；
+     * 不可用时仅落本地日志，避免低版本 Redis 下每个请求都抛异常。
+     */
     public void log(String eventType, String ip, String detail) {
-        try {
-            Map<String, String> body = Map.of(
-                    "type", eventType,
-                    "ip", ip,
-                    "detail", detail != null ? detail : "",
-                    "ts", String.valueOf(System.currentTimeMillis())
-            );
-            MapRecord<String, String, String> record = StreamRecords.newRecord()
-                    .ofMap(body)
-                    .withStreamKey(EVENTS_STREAM);
-            redis.opsForStream().add(record);
-        } catch (Exception e) {
-            log.error("[SEC] Failed to write security event stream: {}", e.getMessage());
+        if (redisCapability.isStreamSupported()) {
+            try {
+                Map<String, String> body = Map.of(
+                        "type", eventType,
+                        "ip", ip,
+                        "detail", detail != null ? detail : "",
+                        "ts", String.valueOf(System.currentTimeMillis())
+                );
+                MapRecord<String, String, String> record = StreamRecords.newRecord()
+                        .ofMap(body)
+                        .withStreamKey(EVENTS_STREAM);
+                redis.opsForStream().add(record);
+            } catch (Exception e) {
+                if (RedisCapability.isUnsupportedCommand(e)) {
+                    redisCapability.disableStream(e.getMessage());
+                } else {
+                    log.warn("[SEC] 安全事件流写入失败，已降级为本地日志: {}", e.getMessage());
+                }
+            }
         }
         log.info("[SEC] type={} ip={} detail={}", eventType, ip, detail);
     }

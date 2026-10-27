@@ -16,4 +16,6 @@ xianguoji:
 
 logging:
   level:
-    com.xianguoji: debug
+    # 默认 info：超时订单扫描等调度任务每分钟执行，debug 会打印整段 SQL 导致日志快速膨胀
+    # 需要排查 SQL 时临时改为 debug，或仅放开单个 mapper 包
+    com.xianguoji: info

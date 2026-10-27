@@ -1,69 +1,59 @@
 package com.xianguoji.server.common.service;
 
 import cn.hutool.http.HttpUtil;
+import com.xianguoji.server.common.redis.RedisCapability;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.StreamOffset;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * S-17: 安全事件告警消费者
  * - 从 Redis Stream (xgj:sec:events) 消费事件
  * - 高危事件推送钉钉/飞书 webhook
+ *
+ * <p>Stream 能力由 {@link RedisCapability} 统一判定，与写入侧保持一致；
+ * Redis < 5.0 时自动禁用，不再产生无意义的异常。
  */
 @Slf4j
 @Component
 public class SecurityEventAlerter {
 
     private final StringRedisTemplate redis;
+    private final RedisCapability redisCapability;
     private final String webhookUrl;
-    private final boolean streamAvailable;
 
     private static final String STREAM = "xgj:sec:events";
     private static final String GROUP = "sec-alerter";
-    private static final Pattern REDIS_VER = Pattern.compile("redis_version:(\\d+)\\.(\\d+)");
 
     public SecurityEventAlerter(StringRedisTemplate redis,
+                                RedisCapability redisCapability,
                                 @Value("${xianguoji.security.alert-webhook:}") String webhookUrl) {
         this.redis = redis;
+        this.redisCapability = redisCapability;
         this.webhookUrl = webhookUrl;
-        this.streamAvailable = checkStreamSupport();
-        if (!streamAvailable) {
-            log.warn("[S-17] Redis < 5.0，Stream 不可用，安全事件告警已禁用");
+        if (!redisCapability.isStreamSupported()) {
+            log.warn("[S-17] Redis Stream 不可用，安全事件告警已禁用");
             return;
         }
         // 创建消费者组（幂等）
         try {
             redis.opsForStream().createGroup(STREAM, GROUP);
-        } catch (Exception ignored) {}
-    }
-
-    private boolean checkStreamSupport() {
-        try {
-            String info = redis.execute((org.springframework.data.redis.core.RedisCallback<String>) con -> {
-                Object result = con.serverCommands().info("server");
-                return result == null ? "" : result.toString();
-            });
-            Matcher m = REDIS_VER.matcher(info);
-            if (m.find()) {
-                int major = Integer.parseInt(m.group(1));
-                int minor = Integer.parseInt(m.group(2));
-                return major > 5 || (major == 5 && minor >= 0);
-            }
         } catch (Exception e) {
-            log.warn("[S-17] 无法检测 Redis 版本: {}", e.getMessage());
+            if (RedisCapability.isUnsupportedCommand(e)) {
+                redisCapability.disableStream(e.getMessage());
+            } else {
+                log.warn("[S-17] 消费者组创建失败（可能已存在）: {}", e.getMessage());
+            }
         }
-        return false;
     }
 
     /**
@@ -71,7 +61,7 @@ public class SecurityEventAlerter {
      */
     @Scheduled(fixedDelay = 10_000, initialDelay = 30_000)
     public void poll() {
-        if (!streamAvailable) return;
+        if (!redisCapability.isStreamSupported()) return;
         try {
             List<MapRecord<String, Object, Object>> records =
                     redis.opsForStream().read(Consumer.from(GROUP, "alerter"),
@@ -91,7 +81,11 @@ public class SecurityEventAlerter {
                 redis.opsForStream().acknowledge(STREAM, GROUP, record.getId());
             }
         } catch (Exception e) {
-            log.error("[S-17] poll error: {}", e.getMessage());
+            if (RedisCapability.isUnsupportedCommand(e)) {
+                redisCapability.disableStream(e.getMessage());
+            } else {
+                log.error("[S-17] poll error: {}", e.getMessage());
+            }
         }
     }
 

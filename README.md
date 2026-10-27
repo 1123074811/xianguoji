@@ -204,6 +204,7 @@ Copy-Item xianguoji-server/.env.example xianguoji-server/.env
 | `JWT_SECRET` / `JWT_SECRET_V1` | JWT 密钥，建议至少 32 字节 |
 | `WECHAT_APPID` | 微信小程序 AppID |
 | `WECHAT_SECRET` | 微信小程序 Secret |
+| `ADMIN_INIT_PASSWORD` | 初始管理员密码（可选）。仅在 `admin` 账号不存在时生效，已存在则不改动；留空则随机生成并在首次启动日志打印一次 |
 | `ALIYUN_OSS_ENDPOINT` | 阿里云 OSS Endpoint |
 | `ALIYUN_OSS_ACCESS_KEY_ID` | 阿里云 OSS AccessKey ID |
 | `ALIYUN_OSS_ACCESS_KEY_SECRET` | 阿里云 OSS AccessKey Secret |

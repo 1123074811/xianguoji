@@ -1,5 +1,6 @@
 package com.xianguoji.server.common.cache;
 
+import com.xianguoji.server.module.catalog.dto.ProductQry;
 import com.xianguoji.server.module.catalog.service.CatalogService;
 import com.xianguoji.server.module.shop.service.ShopService;
 import jakarta.annotation.PostConstruct;
@@ -7,12 +8,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.HashSet;
+import java.util.Set;
 
 @Slf4j
 @Component
@@ -69,6 +73,13 @@ public class CacheWarmupTask {
         catalogService.getHotSearchList();
         // 店主推荐
         catalogService.getRecommendProducts();
+        // 首页商品分页
+        try {
+            ProductQry qry = new ProductQry();
+            qry.setPage(1);
+            qry.setSize(20);
+            catalogService.getProductPage(qry);
+        } catch (Exception e) { log.warn("[CacheWarmup] 商品分页预热跳过: {}", e.getMessage()); }
         // 店铺信息
         try { shopService.getShopInfo(); } catch (Exception e) { log.warn("[CacheWarmup] shopInfo 预热跳过: {}", e.getMessage()); }
         // GEO 自提点索引
@@ -81,12 +92,24 @@ public class CacheWarmupTask {
                 Duration.ofHours(25));
     }
 
+    /**
+     * 使用 SCAN 游标分批遍历，避免 KEYS 在大 key 空间下阻塞 Redis。
+     */
     private void clearCacheEntries() {
-        // 通过 StringRedisTemplate 扫描并删除 xgj:cache:* 旧格式缓存
-        var keys = stringRedisTemplate.keys("xgj:cache:*");
-        if (keys != null && !keys.isEmpty()) {
-            stringRedisTemplate.delete(keys);
-            log.info("[CacheWarmup] 清除旧缓存 {} 条", keys.size());
+        try {
+            ScanOptions options = ScanOptions.scanOptions().match("xgj:cache:*").count(200).build();
+            Set<String> keys = new HashSet<>();
+            try (Cursor<String> cursor = stringRedisTemplate.scan(options)) {
+                while (cursor.hasNext()) {
+                    keys.add(cursor.next());
+                }
+            }
+            if (!keys.isEmpty()) {
+                stringRedisTemplate.delete(keys);
+                log.info("[CacheWarmup] 清除旧缓存 {} 条", keys.size());
+            }
+        } catch (Exception e) {
+            log.warn("[CacheWarmup] 清除旧缓存失败（不影响启动）: {}", e.getMessage());
         }
     }
 }
