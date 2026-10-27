@@ -16,6 +16,8 @@ import com.xianguoji.server.module.catalog.entity.ProductSku;
 import com.xianguoji.server.module.catalog.mapper.ProductMapper;
 import com.xianguoji.server.module.catalog.mapper.ProductSkuMapper;
 import com.xianguoji.server.module.order.entity.Order;
+import com.xianguoji.server.module.order.entity.Refund;
+import com.xianguoji.server.module.order.mapper.RefundMapper;
 import com.xianguoji.server.module.order.entity.OrderItem;
 import com.xianguoji.server.module.order.entity.OrderStatusLog;
 import com.xianguoji.server.module.order.mapper.OrderItemMapper;
@@ -60,6 +62,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     private final GroupBuyInstanceMapper instanceMapper;
     private final GroupBuyParticipantMapper participantMapper;
     private final OrderMapper orderMapper;
+    private final RefundMapper refundMapper;
     private final OrderItemMapper orderItemMapper;
     private final OrderStatusLogMapper statusLogMapper;
     private final ProductMapper productMapper;
@@ -104,12 +107,8 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         }
 
         ProductSku sku = resolveActivitySku(activity);
-        boolean redisPreDeducted = false;
-        if (stockRedisHelper.getStock(activity.getSkuId()) >= 0) {
-            if (!stockRedisHelper.deduct(activity.getSkuId(), 1)) {
-                throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
-            }
-            redisPreDeducted = true;
+        if (!stockRedisHelper.reserve(activity.getSkuId(), 1)) {
+            throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
         }
 
         int rows = skuMapper.update(null, new LambdaUpdateWrapper<ProductSku>()
@@ -117,7 +116,6 @@ public class GroupBuyServiceImpl implements GroupBuyService {
                 .ge(ProductSku::getStock, 1)
                 .setSql("stock = stock - 1, sales = sales + 1"));
         if (rows == 0) {
-            if (redisPreDeducted) stockRedisHelper.rollback(activity.getSkuId(), 1);
             throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
         }
 
@@ -181,12 +179,8 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         GroupBuyActivity activity = activityMapper.selectById(instance.getActivityId());
         resolveActivitySku(activity);
 
-        boolean redisPreDeducted = false;
-        if (stockRedisHelper.getStock(activity.getSkuId()) >= 0) {
-            if (!stockRedisHelper.deduct(activity.getSkuId(), 1)) {
-                throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
-            }
-            redisPreDeducted = true;
+        if (!stockRedisHelper.reserve(activity.getSkuId(), 1)) {
+            throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
         }
 
         int stockRows = skuMapper.update(null, new LambdaUpdateWrapper<ProductSku>()
@@ -194,7 +188,6 @@ public class GroupBuyServiceImpl implements GroupBuyService {
                 .ge(ProductSku::getStock, 1)
                 .setSql("stock = stock - 1, sales = sales + 1"));
         if (stockRows == 0) {
-            if (redisPreDeducted) stockRedisHelper.rollback(activity.getSkuId(), 1);
             throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
         }
 
@@ -330,13 +323,15 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     }
 
     /**
-     * 拼团失败：取消所有未支付订单 / 已支付订单转入退款中，回补库存。
+     * 拼团失败：取消未支付订单，完成已支付订单的模拟退款，提交后回补缓存库存。
      */
     private void handleInstanceFailure(GroupBuyInstance inst) {
         List<Order> orders = orderMapper.selectList(
                 new LambdaQueryWrapper<Order>().eq(Order::getGroupBuyInstanceId, inst.getId()));
 
-        for (Order order : orders) {
+        for (Order candidate : orders) {
+            Order order = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
+                    .eq(Order::getId, candidate.getId()).last("FOR UPDATE"));
             // 已是终态的不处理
             Integer st = order.getStatus();
             if (st == null) continue;
@@ -354,12 +349,31 @@ public class GroupBuyServiceImpl implements GroupBuyService {
 
             int upd = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
                     .eq(Order::getId, order.getId())
-                    .ne(Order::getStatus, OrderStatus.CANCELLED.getCode())
-                    .ne(Order::getStatus, OrderStatus.REFUNDED.getCode())
-                    .ne(Order::getStatus, OrderStatus.COMPLETED.getCode())
+                    .eq(Order::getStatus, st)
+                    .eq(Order::getPayStatus, order.getPayStatus())
                     .set(Order::getStatus, targetStatus)
+                    .set(Order::getPayStatus, alreadyPaid ? 2 : 0)
                     .set(Order::getCancelReason, reason));
             if (upd == 0) continue;
+            if (alreadyPaid) {
+                Refund refund = refundMapper.selectOne(new LambdaQueryWrapper<Refund>()
+                        .eq(Refund::getOrderId, order.getId()).in(Refund::getStatus, 0, 1));
+                boolean existing = refund != null;
+                if (!existing) {
+                    refund = new Refund();
+                    refund.setRefundNo(OrderNoUtil.genRefundNo());
+                    refund.setOrderId(order.getId());
+                    refund.setUserId(order.getUserId());
+                    refund.setType(1);
+                    refund.setAmount(order.getPayAmount());
+                }
+                refund.setReason("拼团失败，模拟退款完成");
+                refund.setStatus(3);
+                refund.setRefundChannel("MOCK");
+                refund.setRefundTransactionId("MOCK_REFUND_" + refund.getRefundNo());
+                refund.setHandledAt(LocalDateTime.now());
+                if (existing) refundMapper.updateById(refund); else refundMapper.insert(refund);
+            }
 
             statusLogMapper.insert(new OrderStatusLog() {{
                 setOrderId(order.getId());
@@ -376,7 +390,11 @@ public class GroupBuyServiceImpl implements GroupBuyService {
                         .eq(ProductSku::getId, oi.getSkuId())
                         .setSql("stock = stock + " + oi.getQuantity()
                                 + ", sales = GREATEST(sales - " + oi.getQuantity() + ", 0)"));
-                stockRedisHelper.rollback(oi.getSkuId(), oi.getQuantity());
+                stockRedisHelper.restoreAfterCommit(oi.getSkuId(), oi.getQuantity());
+                Product product = new Product();
+                product.setId(oi.getProductId());
+                product.setTotalStock(skuMapper.selectTotalStock(oi.getProductId()));
+                productMapper.updateById(product);
             }
         }
 

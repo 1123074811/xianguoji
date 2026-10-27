@@ -20,6 +20,8 @@ public interface OrderService {
 
     void cancelOrder(Long uid, String orderNo);
 
+    void cancelExpiredOrder(String orderNo, java.time.LocalDateTime threshold);
+
     void confirmReceive(Long uid, String orderNo);
 
     void remindShip(Long uid, String orderNo);

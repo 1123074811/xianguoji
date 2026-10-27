@@ -1,13 +1,17 @@
 package com.xianguoji.server.common.util;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Collections;
 
@@ -27,6 +31,78 @@ class StockRedisHelperTest {
     @InjectMocks
     private StockRedisHelper stockRedisHelper;
 
+    @Mock
+    private ValueOperations<String, String> values;
+
+    @BeforeEach
+    void initializeScripts() {
+        stockRedisHelper.init();
+    }
+
+    @AfterEach
+    void clearTransaction() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+    }
+
+    private void beginTransaction() {
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+    }
+
+    @Test
+    void reservationRequiresTransactionBeforeChangingRedis() {
+        assertThrows(IllegalStateException.class, () -> stockRedisHelper.reserve(1L, 2));
+        verifyNoInteractions(stringRedisTemplate);
+    }
+
+    @Test
+    void absentCacheUsesDatabaseWithoutCreatingCompensation() {
+        beginTransaction();
+        when(stringRedisTemplate.opsForValue()).thenReturn(values);
+        when(values.get("xgj:stock:sku:1")).thenReturn(null);
+        assertTrue(stockRedisHelper.reserve(1L, 2));
+        assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
+        verify(stringRedisTemplate, never()).execute(any(DefaultRedisScript.class), anyList(), anyString());
+    }
+
+    @Test
+    void uncertainDeductionInvalidatesCacheAndAbortsTransaction() {
+        beginTransaction();
+        when(stringRedisTemplate.opsForValue()).thenReturn(values);
+        when(values.get("xgj:stock:sku:1")).thenReturn("10");
+        when(stringRedisTemplate.execute(any(DefaultRedisScript.class), anyList(), anyString()))
+                .thenThrow(new IllegalStateException("Redis timeout"));
+        assertThrows(IllegalStateException.class, () -> stockRedisHelper.reserve(1L, 2));
+        verify(stringRedisTemplate).delete("xgj:stock:sku:1");
+    }
+
+    @Test
+    void unknownTransactionOutcomeInvalidatesCacheInsteadOfAddingStock() {
+        beginTransaction();
+        when(stringRedisTemplate.opsForValue()).thenReturn(values);
+        when(values.get("xgj:stock:sku:1")).thenReturn("10");
+        when(stringRedisTemplate.execute(any(DefaultRedisScript.class), anyList(), anyString())).thenReturn(1L);
+        assertTrue(stockRedisHelper.reserve(1L, 2));
+        TransactionSynchronizationManager.getSynchronizations().forEach(
+                sync -> sync.afterCompletion(TransactionSynchronization.STATUS_UNKNOWN));
+        verify(stringRedisTemplate).delete("xgj:stock:sku:1");
+        verify(stringRedisTemplate, times(1)).execute(any(DefaultRedisScript.class), anyList(), anyString());
+    }
+
+    @Test
+    void failedPostCommitRestoreInvalidatesCache() {
+        beginTransaction();
+        when(stringRedisTemplate.execute(any(DefaultRedisScript.class), anyList(), anyString()))
+                .thenThrow(new IllegalStateException("Redis timeout"));
+        stockRedisHelper.restoreAfterCommit(1L, 2);
+        verifyNoInteractions(stringRedisTemplate);
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        verify(stringRedisTemplate).delete("xgj:stock:sku:1");
+    }
+
     /**
      * 测试设置库存
      */
@@ -35,6 +111,7 @@ class StockRedisHelperTest {
         // Arrange
         Long skuId = 1L;
         int stock = 100;
+        when(stringRedisTemplate.opsForValue()).thenReturn(values);
 
         // Act
         stockRedisHelper.setStock(skuId, stock);
@@ -125,7 +202,8 @@ class StockRedisHelperTest {
     void getStock_shouldReturnValue_whenKeyExists() {
         // Arrange
         Long skuId = 1L;
-        when(stringRedisTemplate.opsForValue().get("xgj:stock:sku:" + skuId)).thenReturn("50");
+        when(stringRedisTemplate.opsForValue()).thenReturn(values);
+        when(values.get("xgj:stock:sku:" + skuId)).thenReturn("50");
 
         // Act
         int stock = stockRedisHelper.getStock(skuId);
@@ -141,7 +219,8 @@ class StockRedisHelperTest {
     void getStock_shouldReturnMinusOne_whenKeyNotExists() {
         // Arrange
         Long skuId = 1L;
-        when(stringRedisTemplate.opsForValue().get("xgj:stock:sku:" + skuId)).thenReturn(null);
+        when(stringRedisTemplate.opsForValue()).thenReturn(values);
+        when(values.get("xgj:stock:sku:" + skuId)).thenReturn(null);
 
         // Act
         int stock = stockRedisHelper.getStock(skuId);

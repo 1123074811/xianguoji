@@ -1,534 +1,379 @@
 package com.xianguoji.server.module.order.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.xianguoji.server.common.enums.OrderStatus;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.config.GlobalConfig;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.xianguoji.server.common.cache.SalesRankService;
+import com.xianguoji.server.common.config.MyBatisPlusConfig;
+import com.xianguoji.server.common.event.listener.*;
 import com.xianguoji.server.common.exception.BizException;
-import com.xianguoji.server.common.result.ResultCode;
 import com.xianguoji.server.common.util.StockRedisHelper;
-import com.xianguoji.server.module.cart.entity.CartItem;
-import com.xianguoji.server.module.cart.mapper.CartItemMapper;
-import com.xianguoji.server.module.catalog.entity.Product;
-import com.xianguoji.server.module.catalog.entity.ProductSku;
-import com.xianguoji.server.module.catalog.mapper.ProductMapper;
-import com.xianguoji.server.module.catalog.mapper.ProductSkuMapper;
-import com.xianguoji.server.module.order.dto.OrderPreviewDto;
+import com.xianguoji.server.common.websocket.WsNotificationService;
 import com.xianguoji.server.module.order.dto.OrderSubmitDto;
-import com.xianguoji.server.module.order.entity.Order;
-import com.xianguoji.server.module.order.entity.OrderItem;
-import com.xianguoji.server.module.order.mapper.OrderItemMapper;
-import com.xianguoji.server.module.order.mapper.OrderMapper;
+import com.xianguoji.server.module.order.dto.RefundApplyDto;
 import com.xianguoji.server.module.order.service.OrderService;
-import com.xianguoji.server.module.order.vo.OrderPreviewVO;
-import com.xianguoji.server.module.promo.entity.PromotionRule;
-import com.xianguoji.server.module.promo.mapper.PromotionRuleMapper;
+import com.xianguoji.server.module.promo.service.GroupBuyService;
+import com.xianguoji.server.module.promo.service.impl.GroupBuyServiceImpl;
+import com.xianguoji.server.module.promo.dto.GroupBuyLaunchDto;
 import com.xianguoji.server.module.promo.service.PromoService;
-import com.xianguoji.server.module.shop.entity.DeliverySetting;
-import com.xianguoji.server.module.shop.mapper.DeliverySettingMapper;
-import com.xianguoji.server.module.shop.mapper.ShopMapper;
-import com.xianguoji.server.module.user.entity.UserAddress;
-import com.xianguoji.server.module.user.mapper.UserAddressMapper;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.*;
+import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.scheduling.annotation.EnableAsync;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import javax.sql.DataSource;
 import java.math.BigDecimal;
-import java.util.Arrays;
-import java.util.Collections;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/**
- * TC-UT-ORDER-001: OrderCalc.calcAmount 金额计算
- * TC-UT-ORDER-002: OrderCalc.calcAmount 优惠后金额<0取0
- * TC-UT-ORDER-003: OrderStateMachine.transit 状态机
- * TC-UT-ORDER-004: StockService.deduct 并发扣减
- */
-@ExtendWith(MockitoExtension.class)
+/** Actual service + MyBatis SQL + Spring transactions; only remote dependencies are substituted. */
+@SpringJUnitConfig(OrderServiceImplTest.Config.class)
 class OrderServiceImplTest {
+    @TestConfiguration
+    @EnableTransactionManagement
+    @EnableAsync
+    @MapperScan(basePackages = "com.xianguoji.server.module", annotationClass = Mapper.class)
+    @Import({OrderServiceImpl.class, GroupBuyServiceImpl.class, OrderCreatedListener.class, OrderPaidListener.class, OrderCancelledListener.class})
+    static class Config {
+        @Bean DataSource dataSource() {
+            return new DriverManagerDataSource("jdbc:h2:mem:order_lifecycle;MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000;NON_KEYWORDS=USER", "sa", "");
+        }
+        @Bean SqlSessionFactory sqlSessionFactory(DataSource ds) throws Exception {
+            MybatisSqlSessionFactoryBean bean = new MybatisSqlSessionFactoryBean();
+            bean.setDataSource(ds);
+            MybatisConfiguration configuration = new MybatisConfiguration();
+            configuration.setMapUnderscoreToCamelCase(true);
+            bean.setConfiguration(configuration);
+            GlobalConfig global = new GlobalConfig();
+            global.setMetaObjectHandler(new MyBatisPlusConfig());
+            bean.setGlobalConfig(global);
+            bean.setPlugins(new MyBatisPlusConfig().mybatisPlusInterceptor());
+            return bean.getObject();
+        }
+        @Bean PlatformTransactionManager transactionManager(DataSource ds) { return new DataSourceTransactionManager(ds); }
+        @Bean JdbcTemplate jdbc(DataSource ds) { return new JdbcTemplate(ds); }
+        @Bean PromoService promo() { return mock(PromoService.class); }
+        @Bean WsNotificationService notifications() { return mock(WsNotificationService.class); }
+        @Bean SalesRankService sales() { return mock(SalesRankService.class); }
+        @Bean StockRedisHelper stock() { return spy(new StockRedisHelper(mock(StringRedisTemplate.class))); }
+        @Bean TaskExecutor taskExecutor() { return new SyncTaskExecutor(); }
+    }
 
-    @Mock
-    private OrderMapper orderMapper;
-
-    @Mock
-    private OrderItemMapper orderItemMapper;
-
-    private OrderServiceImpl orderService;
-
-    private Long testUserId = 1L;
+    @Autowired OrderService orders;
+    @Autowired GroupBuyService groupBuy;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired StockRedisHelper stock;
+    @Autowired PromoService promo;
+    @Autowired WsNotificationService notifications;
+    @Autowired SalesRankService sales;
+    @Autowired PlatformTransactionManager transactionManager;
+    private final AtomicInteger redisStock = new AtomicInteger();
 
     @BeforeEach
-    void setUp() {
-        // 由于OrderServiceImpl依赖很多组件，这里简化测试，只测试关键逻辑
-        // 实际项目中应该使用@Mock注解所有依赖
-    }
-
-    /**
-     * TC-UT-ORDER-001: 金额计算 - 商品总价计算
-     */
-    @Test
-    void calculateGoodsAmount_shouldReturnCorrectAmount_whenMultipleItems() {
-        // Arrange
-        CartItem item1 = new CartItem();
-        item1.setSkuId(1L);
-        item1.setQuantity(2);
-        
-        CartItem item2 = new CartItem();
-        item2.setSkuId(2L);
-        item2.setQuantity(3);
-
-        ProductSku sku1 = new ProductSku();
-        sku1.setPrice(new BigDecimal("29.90"));
-        
-        ProductSku sku2 = new ProductSku();
-        sku2.setPrice(new BigDecimal("49.90"));
-
-        // Act (手动计算)
-        BigDecimal amount1 = sku1.getPrice().multiply(BigDecimal.valueOf(item1.getQuantity()));
-        BigDecimal amount2 = sku2.getPrice().multiply(BigDecimal.valueOf(item2.getQuantity()));
-        BigDecimal total = amount1.add(amount2);
-
-        // Assert
-        assertEquals(new BigDecimal("209.50"), total); // 29.90*2 + 49.90*3 = 59.80 + 149.70 = 209.50
-    }
-
-    /**
-     * TC-UT-ORDER-002: 优惠后金额<0应取0
-     */
-    @Test
-    void calculatePayAmount_shouldReturnZero_whenDiscountExceedsTotal() {
-        // Arrange
-        BigDecimal goodsAmount = new BigDecimal("50.00");
-        BigDecimal discountAmount = new BigDecimal("60.00");
-        BigDecimal couponAmount = BigDecimal.ZERO;
-        BigDecimal deliveryFee = BigDecimal.ZERO;
-
-        // Act
-        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) {
-            payAmount = BigDecimal.ZERO;
-        }
-
-        // Assert
-        assertEquals(BigDecimal.ZERO, payAmount);
-    }
-
-    /**
-     * TC-UT-ORDER-002: 正常金额计算
-     */
-    @Test
-    void calculatePayAmount_shouldReturnCorrectAmount_whenDiscountIsNormal() {
-        // Arrange
-        BigDecimal goodsAmount = new BigDecimal("100.00");
-        BigDecimal discountAmount = new BigDecimal("10.00");
-        BigDecimal couponAmount = new BigDecimal("5.00");
-        BigDecimal deliveryFee = new BigDecimal("5.00");
-
-        // Act
-        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) {
-            payAmount = BigDecimal.ZERO;
-        }
-
-        // Assert
-        assertEquals(new BigDecimal("90.00"), payAmount); // 100 - 10 - 5 + 5 = 90
-    }
-
-    /**
-     * TC-UT-ORDER-003: 状态机 - 未支付取消
-     */
-    @Test
-    void orderStatusTransition_shouldAllowCancel_whenStatusIsPendingPay() {
-        // Arrange
-        OrderStatus currentStatus = OrderStatus.PENDING_PAY;
-        OrderStatus targetStatus = OrderStatus.CANCELLED;
-
-        // Act & Assert - 模拟状态机验证
-        assertTrue(canTransition(currentStatus, targetStatus));
-    }
-
-    /**
-     * TC-UT-ORDER-003: 状态机 - 已支付取消
-     */
-    @Test
-    void orderStatusTransition_shouldAllowCancel_whenStatusIsPendingShip() {
-        // Arrange
-        OrderStatus currentStatus = OrderStatus.PENDING_ACCEPT;
-        OrderStatus targetStatus = OrderStatus.CANCELLED;
-
-        // Act & Assert - 模拟状态机验证（已支付未发货可以取消进入退款流程）
-        assertTrue(canTransition(currentStatus, targetStatus));
-    }
-
-    /**
-     * TC-UT-ORDER-003: 状态机 - 已发货不能取消
-     */
-    @Test
-    void orderStatusTransition_shouldNotAllowCancel_whenStatusIsShipped() {
-        // Arrange
-        OrderStatus currentStatus = OrderStatus.DELIVERING;
-        OrderStatus targetStatus = OrderStatus.CANCELLED;
-
-        // Act & Assert - 模拟状态机验证（已发货不能直接取消）
-        assertFalse(canTransition(currentStatus, targetStatus));
-    }
-
-    /**
-     * TC-UT-ORDER-003: 状态机 - 已完成不能取消
-     */
-    @Test
-    void orderStatusTransition_shouldNotAllowCancel_whenStatusIsCompleted() {
-        // Arrange
-        OrderStatus currentStatus = OrderStatus.COMPLETED;
-        OrderStatus targetStatus = OrderStatus.CANCELLED;
-
-        // Act & Assert - 模拟状态机验证
-        assertFalse(canTransition(currentStatus, targetStatus));
-    }
-
-    /**
-     * TC-UT-ORDER-003: 状态机 - 已取消不能再发货
-     */
-    @Test
-    void orderStatusTransition_shouldNotAllowShip_whenStatusIsCanceled() {
-        // Arrange
-        OrderStatus currentStatus = OrderStatus.CANCELLED;
-        OrderStatus targetStatus = OrderStatus.DELIVERING;
-
-        // Act & Assert - 模拟状态机验证
-        assertFalse(canTransition(currentStatus, targetStatus));
-    }
-
-    /**
-     * 辅助方法：模拟状态机转换验证
-     */
-    private boolean canTransition(OrderStatus from, OrderStatus to) {
-        // 简化的状态机逻辑
-        return switch (from) {
-            case PENDING_PAY -> to == OrderStatus.CANCELLED || to == OrderStatus.PENDING_ACCEPT;
-            case PENDING_ACCEPT -> to == OrderStatus.DELIVERING || to == OrderStatus.CANCELLED;
-            case DELIVERING -> to == OrderStatus.COMPLETED;
-            case COMPLETED -> false; // 已完成不能再转换
-            case CANCELLED -> false; // 已取消不能再转换
-            default -> false;
-        };
-    }
-
-    /**
-     * TC-UT-ORDER-004: 并发扣减库存模拟
-     */
-    @Test
-    void concurrentStockDeduction_shouldNotOversell() throws InterruptedException {
-        // Arrange
-        int initialStock = 50;
-        int concurrentThreads = 100;
-        int quantityPerThread = 1;
-        StockMock stock = new StockMock(initialStock);
-
-        // Act - 模拟并发扣减
-        Thread[] threads = new Thread[concurrentThreads];
-        int[] successCount = {0};
-
-        for (int i = 0; i < concurrentThreads; i++) {
-            threads[i] = new Thread(() -> {
-                if (stock.deduct(quantityPerThread)) {
-                    successCount[0]++;
-                }
-            });
-            threads[i].start();
-        }
-
-        for (Thread thread : threads) {
-            thread.join();
-        }
-
-        // Assert
-        assertEquals(50, successCount[0]); // 应该只有50个成功
-        assertEquals(0, stock.getStock()); // 库存应该为0
-        assertTrue(successCount[0] <= initialStock); // 成功数不超过初始库存
-    }
-
-    /**
-     * 模拟库存扣减的简单实现
-     */
-    static class StockMock {
-        private int stock;
-        private final Object lock = new Object();
-
-        public StockMock(int stock) {
-            this.stock = stock;
-        }
-
-        public boolean deduct(int quantity) {
-            synchronized (lock) {
-                if (stock >= quantity) {
-                    stock -= quantity;
-                    return true;
-                }
-                return false;
+    void seedDatabase() {
+        // Entity-based H2 schema exercises transactions, not production MySQL migration compatibility.
+        for (var table : TableInfoHelper.getTableInfos()) {
+            StringBuilder ddl = new StringBuilder("CREATE TABLE IF NOT EXISTS ").append(table.getTableName())
+                    .append(" (").append(table.getKeyColumn()).append(" BIGINT AUTO_INCREMENT PRIMARY KEY");
+            for (var field : table.getFieldList()) {
+                Class<?> type = field.getPropertyType();
+                String sqlType = type == Integer.class ? "INT" : type == Long.class ? "BIGINT"
+                        : type == BigDecimal.class ? "DECIMAL(18,2)" : type == LocalDateTime.class ? "TIMESTAMP" : "VARCHAR(12000)";
+                ddl.append(", ").append(field.getColumn()).append(" ").append(sqlType);
             }
+            jdbc.execute(ddl.append(")").toString());
+            jdbc.update("DELETE FROM " + table.getTableName());
         }
-
-        public int getStock() {
-            return stock;
-        }
+        reset(stock, promo, notifications, sales);
+        redisStock.set(10);
+        doAnswer(inv -> redisStock.get()).when(stock).getStock(1L);
+        doAnswer(inv -> {
+            int qty = inv.getArgument(1);
+            while (true) {
+                int available = redisStock.get();
+                if (available < qty) return false;
+                if (redisStock.compareAndSet(available, available - qty)) return true;
+            }
+        }).when(stock).deduct(eq(1L), anyInt());
+        doAnswer(inv -> { redisStock.addAndGet(inv.getArgument(1)); return null; }).when(stock).rollback(eq(1L), anyInt());
+        when(promo.calculateDiscount(any())).thenReturn(BigDecimal.ZERO);
+        jdbc.update("INSERT INTO shop(id,is_open) VALUES(1,1)");
+        jdbc.update("INSERT INTO product(id,name,status,total_stock,sales) VALUES(1,'苹果',1,10,0)");
+        jdbc.update("INSERT INTO product_sku(id,product_id,price,original_price,stock,sales,status) VALUES(1,1,10,12,10,0,1)");
+        jdbc.update("INSERT INTO cart_item(id,user_id,product_id,sku_id,quantity,selected) VALUES(1,1,1,1,2,1)");
+        jdbc.update("INSERT INTO coupon(id,status,amount,min_amount,scope) VALUES(1,1,3,10,1)");
+        jdbc.update("INSERT INTO user_coupon(id,user_id,coupon_id,status,expire_at) VALUES(1,1,1,0,?)", LocalDateTime.now().plusDays(1));
     }
 
-    // ==================== 退款金额边界 ====================
-
-    /**
-     * TC-UT-ORDER-005: 退款金额 = 实付金额（全额退款）
-     */
-    @Test
-    void refundAmount_shouldEqualPayAmount_whenFullRefund() {
-        // Arrange
-        BigDecimal payAmount = new BigDecimal("99.90");
-        BigDecimal refundAmount = new BigDecimal("99.90");
-
-        // Act & Assert
-        assertEquals(0, refundAmount.compareTo(payAmount));
-        assertTrue(refundAmount.compareTo(payAmount) <= 0);
+    private OrderSubmitDto submitDto() {
+        OrderSubmitDto dto = new OrderSubmitDto();
+        dto.setDeliveryType(2);
+        dto.setPickupPointId(1L);
+        dto.setUserCouponId(1L);
+        dto.setPayMethod("mock");
+        return dto;
+    }
+    private int number(String sql) { return jdbc.queryForObject(sql, Integer.class); }
+    private int orderStatus() { return number("SELECT status FROM `order`"); }
+    private void assertRestored() {
+        assertEquals(10, number("SELECT stock FROM product_sku WHERE id=1"));
+        assertEquals(10, number("SELECT total_stock FROM product WHERE id=1"));
+        assertEquals(10, redisStock.get());
+        assertEquals(0, number("SELECT status FROM user_coupon WHERE id=1"));
+        assertNull(jdbc.queryForObject("SELECT order_id FROM user_coupon WHERE id=1", Long.class));
     }
 
-    /**
-     * TC-UT-ORDER-005: 退款金额 > 实付金额（拒绝）
-     */
-    @Test
-    void refundAmount_shouldReject_whenExceedsPayAmount() {
-        // Arrange
-        BigDecimal payAmount = new BigDecimal("50.00");
-        BigDecimal refundAmount = new BigDecimal("51.00");
-
-        // Act & Assert
-        assertTrue(refundAmount.compareTo(payAmount) > 0, "退款金额不应超过实付金额");
+    @Test void submissionLogsPendingPaymentAndNotifiesOnlyOnceAfterPayment() {
+        String no = orders.submit(1L, submitDto());
+        assertEquals(0, orderStatus());
+        assertEquals(0, number("SELECT to_status FROM order_status_log"));
+        assertEquals(new BigDecimal("17.00"), jdbc.queryForObject("SELECT pay_amount FROM `order`", BigDecimal.class));
+        assertEquals(8, redisStock.get());
+        verify(sales).incrementSales(1L, 2);
+        verifyNoInteractions(notifications);
+        orders.pay(1L, no);
+        orders.pay(1L, no);
+        assertEquals(1, orderStatus());
+        assertEquals(1, number("SELECT pay_status FROM `order`"));
+        assertEquals(2, number("SELECT COUNT(*) FROM order_status_log"));
+        verify(notifications, times(1)).notifyNewOrder(eq(no), eq("17.00"), eq("自提"));
     }
 
-    /**
-     * TC-UT-ORDER-005: 退款金额 = 0（拒绝）
-     */
-    @Test
-    void refundAmount_shouldReject_whenZero() {
-        // Arrange
-        BigDecimal refundAmount = BigDecimal.ZERO;
-
-        // Act & Assert
-        assertTrue(refundAmount.compareTo(BigDecimal.ZERO) <= 0, "退款金额必须大于0");
+    @Test void lateFailureRollsBackDatabaseAndRedisReservation() {
+        doThrow(new IllegalStateException("pricing unavailable")).when(promo).calculateDiscount(any());
+        assertThrows(IllegalStateException.class, () -> orders.submit(1L, submitDto()));
+        assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
+        assertEquals(1, number("SELECT COUNT(*) FROM cart_item"));
+        assertRestored();
+        verifyNoInteractions(sales, notifications);
     }
 
-    /**
-     * TC-UT-ORDER-005: 退款金额 < 实付金额（部分退款）
-     */
-    @Test
-    void refundAmount_shouldAllowPartialRefund_whenLessThanPayAmount() {
-        // Arrange
-        BigDecimal payAmount = new BigDecimal("100.00");
-        BigDecimal refundAmount = new BigDecimal("30.00");
-
-        // Act & Assert
-        assertTrue(refundAmount.compareTo(payAmount) < 0);
-        assertTrue(refundAmount.compareTo(BigDecimal.ZERO) > 0);
+    @Test void outerTransactionRollbackCompensatesEvenAfterServiceReturns() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            orders.submit(1L, submitDto());
+            assertEquals(8, redisStock.get());
+            verifyNoInteractions(sales, notifications);
+            tx.setRollbackOnly();
+        });
+        assertRestored();
+        assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
+        verifyNoInteractions(sales, notifications);
     }
 
-    /**
-     * TC-UT-ORDER-005: 退款金额精度（2位小数）
-     */
-    @Test
-    void refundAmount_shouldHaveTwoDecimalPlaces() {
-        // Arrange
-        BigDecimal refundAmount = new BigDecimal("33.33");
-
-        // Act & Assert
-        assertEquals(2, refundAmount.scale());
+    @Test void manualCancellationReleasesStockCouponAndSalesExactlyOnce() {
+        String no = orders.submit(1L, submitDto());
+        orders.cancelOrder(1L, no);
+        assertEquals(6, orderStatus());
+        assertRestored();
+        assertThrows(BizException.class, () -> orders.cancelOrder(1L, no));
+        verify(stock, times(1)).rollback(1L, 2);
+        verify(sales).incrementSales(1L, -2);
     }
 
-    // ==================== 订单超时自动取消 ====================
-
-    /**
-     * TC-UT-ORDER-006: 超时未支付订单应自动取消
-     */
-    @Test
-    void orderTimeout_shouldAutoCancel_whenNotPaidWithin30min() {
-        // Arrange - 模拟30分钟前创建的待支付订单
-        java.time.LocalDateTime createdAt = java.time.LocalDateTime.now().minusMinutes(31);
-        OrderStatus status = OrderStatus.PENDING_PAY;
-
-        // Act - 检查是否超时
-        boolean isTimeout = java.time.Duration.between(createdAt, java.time.LocalDateTime.now()).toMinutes() >= 30;
-        boolean shouldCancel = isTimeout && status == OrderStatus.PENDING_PAY;
-
-        // Assert
-        assertTrue(shouldCancel);
+    @Test void rolledBackCancellationDoesNotReleaseRedisOrPublishEvent() {
+        String no = orders.submit(1L, submitDto());
+        clearInvocations(sales);
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            orders.cancelOrder(1L, no);
+            assertEquals(8, redisStock.get());
+            tx.setRollbackOnly();
+        });
+        assertEquals(0, orderStatus());
+        assertEquals(8, number("SELECT stock FROM product_sku WHERE id=1"));
+        assertEquals(8, redisStock.get());
+        assertEquals(1, number("SELECT status FROM user_coupon WHERE id=1"));
+        verifyNoInteractions(sales);
     }
 
-    /**
-     * TC-UT-ORDER-006: 未超时订单不应取消
-     */
-    @Test
-    void orderTimeout_shouldNotCancel_whenNotYetExpired() {
-        // Arrange - 模拟5分钟前创建的待支付订单
-        java.time.LocalDateTime createdAt = java.time.LocalDateTime.now().minusMinutes(5);
-        OrderStatus status = OrderStatus.PENDING_PAY;
-
-        // Act
-        boolean isTimeout = java.time.Duration.between(createdAt, java.time.LocalDateTime.now()).toMinutes() >= 30;
-        boolean shouldCancel = isTimeout && status == OrderStatus.PENDING_PAY;
-
-        // Assert
-        assertFalse(shouldCancel);
+    @Test void expiryUsesSameResourceReleaseAndIgnoresNewOrders() {
+        String no = orders.submit(1L, submitDto());
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(15);
+        orders.cancelExpiredOrder(no, cutoff);
+        assertEquals(0, orderStatus());
+        jdbc.update("UPDATE `order` SET created_at=?", cutoff.minusMinutes(1));
+        orders.cancelExpiredOrder(no, cutoff);
+        orders.cancelExpiredOrder(no, cutoff);
+        assertEquals(6, orderStatus());
+        assertRestored();
+        verify(stock, times(1)).rollback(1L, 2);
     }
 
-    /**
-     * TC-UT-ORDER-006: 已支付订单不应被超时取消
-     */
-    @Test
-    void orderTimeout_shouldNotCancel_whenOrderIsPaid() {
-        // Arrange
-        java.time.LocalDateTime createdAt = java.time.LocalDateTime.now().minusMinutes(60);
-        OrderStatus status = OrderStatus.PENDING_ACCEPT; // 已支付
-
-        // Act
-        boolean isTimeout = java.time.Duration.between(createdAt, java.time.LocalDateTime.now()).toMinutes() >= 30;
-        boolean shouldCancel = isTimeout && status == OrderStatus.PENDING_PAY;
-
-        // Assert
-        assertFalse(shouldCancel);
+    @Test void expiredCouponIsReturnedAsExpiredInsteadOfUsable() {
+        String no = orders.submit(1L, submitDto());
+        jdbc.update("UPDATE user_coupon SET expire_at=?", LocalDateTime.now().minusMinutes(1));
+        orders.cancelOrder(1L, no);
+        assertEquals(2, number("SELECT status FROM user_coupon WHERE id=1"));
+        assertEquals(10, redisStock.get());
     }
 
-    // ==================== Preview 金额参数化 ====================
-
-    /**
-     * TC-UT-ORDER-007: preview金额计算 - 无优惠
-     */
-    @Test
-    void previewAmount_shouldEqualGoodsAmountPlusDelivery_whenNoDiscount() {
-        BigDecimal goodsAmount = new BigDecimal("100.00");
-        BigDecimal deliveryFee = new BigDecimal("5.00");
-        BigDecimal discountAmount = BigDecimal.ZERO;
-        BigDecimal couponAmount = BigDecimal.ZERO;
-
-        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) payAmount = BigDecimal.ZERO;
-
-        assertEquals(new BigDecimal("105.00"), payAmount);
+    @Test void invalidCouponRejectsWholeOrderAndRestoresStock() {
+        jdbc.update("UPDATE user_coupon SET expire_at=?", LocalDateTime.now().minusMinutes(1));
+        assertThrows(BizException.class, () -> orders.submit(1L, submitDto()));
+        assertEquals(10, redisStock.get());
+        assertEquals(10, number("SELECT stock FROM product_sku WHERE id=1"));
+        assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
     }
 
-    /**
-     * TC-UT-ORDER-007: preview金额计算 - 有满减优惠
-     */
-    @Test
-    void previewAmount_shouldDeductPromotion_whenPromotionApplied() {
-        BigDecimal goodsAmount = new BigDecimal("200.00");
-        BigDecimal deliveryFee = new BigDecimal("5.00");
-        BigDecimal discountAmount = new BigDecimal("20.00"); // 满200减20
-        BigDecimal couponAmount = BigDecimal.ZERO;
-
-        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) payAmount = BigDecimal.ZERO;
-
-        assertEquals(new BigDecimal("185.00"), payAmount);
+    @Test void merchantRejectionCompletesRefundAndReleasesResources() {
+        String no = orders.submit(1L, submitDto());
+        orders.pay(1L, no);
+        orders.rejectOrder(no, "今日缺货");
+        assertEquals(8, orderStatus());
+        assertEquals(2, number("SELECT pay_status FROM `order`"));
+        assertEquals(3, number("SELECT status FROM refund"));
+        assertEquals("MOCK", jdbc.queryForObject("SELECT refund_channel FROM refund", String.class));
+        assertRestored();
+        assertThrows(BizException.class, () -> orders.rejectOrder(no, "重复拒单"));
+        assertEquals(1, number("SELECT COUNT(*) FROM refund"));
     }
 
-    /**
-     * TC-UT-ORDER-007: preview金额计算 - 有优惠券
-     */
-    @Test
-    void previewAmount_shouldDeductCoupon_whenCouponApplied() {
-        BigDecimal goodsAmount = new BigDecimal("150.00");
-        BigDecimal deliveryFee = new BigDecimal("5.00");
-        BigDecimal discountAmount = BigDecimal.ZERO;
-        BigDecimal couponAmount = new BigDecimal("10.00"); // 10元优惠券
-
-        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) payAmount = BigDecimal.ZERO;
-
-        assertEquals(new BigDecimal("145.00"), payAmount);
+    private String applyRefund(String no) {
+        RefundApplyDto dto = new RefundApplyDto();
+        dto.setOrderNo(no); dto.setType(1); dto.setReason("不需要了");
+        orders.applyRefund(1L, dto);
+        return jdbc.queryForObject("SELECT refund_no FROM refund", String.class);
     }
 
-    /**
-     * TC-UT-ORDER-007: preview金额计算 - 满减+优惠券+免运费
-     */
-    @Test
-    void previewAmount_shouldDeductAll_whenPromotionAndCouponAndFreeDelivery() {
-        BigDecimal goodsAmount = new BigDecimal("300.00");
-        BigDecimal deliveryFee = BigDecimal.ZERO; // 满额免运费
-        BigDecimal discountAmount = new BigDecimal("30.00"); // 满300减30
-        BigDecimal couponAmount = new BigDecimal("20.00"); // 20元优惠券
-
-        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) payAmount = BigDecimal.ZERO;
-
-        assertEquals(new BigDecimal("250.00"), payAmount);
+    @Test void unshippedRefundReleasesResourcesAndIsIdempotent() {
+        String no = orders.submit(1L, submitDto());
+        orders.pay(1L, no);
+        String refund = applyRefund(no);
+        orders.approveRefund(refund);
+        orders.approveRefund(refund);
+        assertEquals(8, orderStatus());
+        assertRestored();
+        verify(stock, times(1)).rollback(1L, 2);
     }
 
-    /**
-     * TC-UT-ORDER-007: preview金额计算 - 优惠后金额<0取0
-     */
-    @Test
-    void previewAmount_shouldReturnZero_whenAllDiscountsExceedGoodsAmount() {
-        BigDecimal goodsAmount = new BigDecimal("30.00");
-        BigDecimal deliveryFee = BigDecimal.ZERO;
-        BigDecimal discountAmount = new BigDecimal("20.00");
-        BigDecimal couponAmount = new BigDecimal("20.00");
-
-        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) payAmount = BigDecimal.ZERO;
-
-        assertEquals(BigDecimal.ZERO, payAmount);
+    @Test void rejectedRefundRestoresRecordedOrderState() {
+        String no = orders.submit(1L, submitDto());
+        orders.pay(1L, no);
+        orders.acceptOrder(no);
+        String refund = applyRefund(no);
+        orders.rejectRefund(refund, "请联系客服");
+        assertEquals(2, orderStatus());
+        assertEquals(2, number("SELECT status FROM refund"));
+        assertEquals(8, redisStock.get());
     }
 
-    /**
-     * TC-UT-ORDER-007: preview金额计算 - 纯运费场景
-     */
-    @Test
-    void previewAmount_shouldChargeDeliveryOnly_whenGoodsAmountIsZero() {
-        BigDecimal goodsAmount = BigDecimal.ZERO;
-        BigDecimal deliveryFee = new BigDecimal("8.00");
-        BigDecimal discountAmount = BigDecimal.ZERO;
-        BigDecimal couponAmount = BigDecimal.ZERO;
-
-        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) payAmount = BigDecimal.ZERO;
-
-        assertEquals(new BigDecimal("8.00"), payAmount);
+    @Test void shippedRefundDoesNotAutomaticallyRestockPerishableGoods() {
+        String no = orders.submit(1L, submitDto());
+        orders.pay(1L, no);
+        orders.acceptOrder(no);
+        orders.shipOrder(no, 1, "配送员", "");
+        orders.approveRefund(applyRefund(no));
+        assertEquals(8, orderStatus());
+        assertEquals(8, redisStock.get());
+        assertEquals(8, number("SELECT stock FROM product_sku WHERE id=1"));
     }
 
-    // ==================== 状态机补充 ====================
-
-    /**
-     * TC-UT-ORDER-003: 状态机 - 待支付→待接单
-     */
-    @Test
-    void orderStatusTransition_shouldAllowPay_whenStatusIsPendingPay() {
-        assertTrue(canTransition(OrderStatus.PENDING_PAY, OrderStatus.PENDING_ACCEPT));
+    @Test void committedPaymentWinsAgainstWaitingTimeout() throws Exception {
+        String no = orders.submit(1L, submitDto());
+        jdbc.update("UPDATE `order` SET created_at=?", LocalDateTime.now().minusHours(1));
+        CountDownLatch paid = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> payment = executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                orders.pay(1L, no);
+                paid.countDown();
+                await(commit);
+            }));
+            assertTrue(paid.await(5, TimeUnit.SECONDS));
+            Future<?> timeout = executor.submit(() -> orders.cancelExpiredOrder(no, LocalDateTime.now().minusMinutes(15)));
+            commit.countDown();
+            payment.get(5, TimeUnit.SECONDS);
+            timeout.get(5, TimeUnit.SECONDS);
+            assertEquals(1, orderStatus());
+            assertEquals(8, redisStock.get());
+            verify(stock, never()).rollback(anyLong(), anyInt());
+        } finally { commit.countDown(); executor.shutdownNow(); }
     }
 
-    /**
-     * TC-UT-ORDER-003: 状态机 - 待接单→配送中
-     */
-    @Test
-    void orderStatusTransition_shouldAllowShip_whenStatusIsPendingAccept() {
-        assertTrue(canTransition(OrderStatus.PENDING_ACCEPT, OrderStatus.DELIVERING));
+    @Test void concurrentOrdersCannotOversell() throws Exception {
+        redisStock.set(3);
+        jdbc.update("UPDATE product_sku SET stock=3");
+        jdbc.update("INSERT INTO cart_item(id,user_id,product_id,sku_id,quantity,selected) VALUES(2,2,1,1,2,1)");
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Boolean>> results = List.of(1L, 2L).stream().map(uid -> executor.submit(() -> {
+                await(start);
+                OrderSubmitDto dto = submitDto(); dto.setUserCouponId(null);
+                try { orders.submit(uid, dto); return true; }
+                catch (BizException expected) { return false; }
+            })).toList();
+            start.countDown();
+            int successes = 0;
+            for (Future<Boolean> result : results) if (result.get(5, TimeUnit.SECONDS)) successes++;
+            assertEquals(1, successes);
+            assertEquals(1, number("SELECT stock FROM product_sku WHERE id=1"));
+            assertEquals(1, redisStock.get());
+            assertEquals(1, number("SELECT COUNT(*) FROM `order`"));
+        } finally { start.countDown(); executor.shutdownNow(); }
     }
 
-    /**
-     * TC-UT-ORDER-003: 状态机 - 配送中→已完成
-     */
-    @Test
-    void orderStatusTransition_shouldAllowComplete_whenStatusIsDelivering() {
-        assertTrue(canTransition(OrderStatus.DELIVERING, OrderStatus.COMPLETED));
+    private GroupBuyLaunchDto groupBuyDto() {
+        jdbc.update("INSERT INTO group_buy_activity(id,product_id,sku_id,group_size,group_price,valid_hours,end_time,status,total_join_count,success_count) VALUES(1,1,1,3,8,24,?,1,0,0)", LocalDateTime.now().plusDays(1));
+        GroupBuyLaunchDto dto = new GroupBuyLaunchDto();
+        dto.setActivityId(1L); dto.setDeliveryType(2); dto.setPickupPointId(1L); dto.setPayMethod("mock");
+        return dto;
     }
 
-    /**
-     * TC-UT-ORDER-003: 状态机 - 待支付不能直接完成
-     */
-    @Test
-    void orderStatusTransition_shouldNotAllowComplete_whenStatusIsPendingPay() {
-        assertFalse(canTransition(OrderStatus.PENDING_PAY, OrderStatus.COMPLETED));
+    @Test void groupBuyReservationAlsoRollsBackWithOuterTransaction() {
+        GroupBuyLaunchDto dto = groupBuyDto();
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            groupBuy.launch(1L, dto);
+            assertEquals(9, redisStock.get());
+            tx.setRollbackOnly();
+        });
+        assertEquals(10, redisStock.get());
+        assertEquals(10, number("SELECT stock FROM product_sku WHERE id=1"));
+        assertEquals(0, number("SELECT COUNT(*) FROM group_buy_instance"));
+        assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
+    }
+
+    @Test void expiredPaidGroupBuyRecordsRefundAndReleasesInventoryOnce() {
+        groupBuy.launch(1L, groupBuyDto());
+        String no = jdbc.queryForObject("SELECT order_no FROM `order`", String.class);
+        orders.pay(1L, no);
+        jdbc.update("UPDATE group_buy_instance SET expire_at=?", LocalDateTime.now().minusHours(1));
+        groupBuy.scanExpiredInstances();
+        groupBuy.scanExpiredInstances();
+        assertEquals(8, orderStatus());
+        assertEquals(2, number("SELECT pay_status FROM `order`"));
+        assertEquals(3, number("SELECT status FROM refund"));
+        assertEquals("MOCK", jdbc.queryForObject("SELECT refund_channel FROM refund", String.class));
+        assertEquals(10, number("SELECT stock FROM product_sku WHERE id=1"));
+        assertEquals(10, redisStock.get());
+        verify(stock, times(1)).rollback(1L, 1);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Timed out waiting for test transaction");
+        } catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw new IllegalStateException(ex); }
     }
 }
-

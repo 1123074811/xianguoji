@@ -77,6 +77,11 @@ class GroupBuyServiceTest extends AbstractServiceTest {
     @Mock
     private WsNotificationService wsNotificationService;
 
+    @Mock private com.xianguoji.server.module.user.mapper.UserAddressMapper addressMapper;
+    @Mock private com.xianguoji.server.module.order.mapper.OrderItemMapper orderItemMapper;
+    @Mock private com.xianguoji.server.module.order.mapper.OrderStatusLogMapper statusLogMapper;
+    @Mock private com.xianguoji.server.module.order.mapper.RefundMapper refundMapper;
+
     @InjectMocks
     private GroupBuyServiceImpl groupBuyService;
 
@@ -182,8 +187,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             
             when(activityMapper.selectById(1L)).thenReturn(activity);
             when(skuMapper.selectById(1L)).thenReturn(sku);
-            when(stockRedisHelper.getStock(1L)).thenReturn(0);
-            when(skuMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(0);
+            when(stockRedisHelper.reserve(1L, 1)).thenReturn(false);
 
             // Act & Assert
             BizException exception = assertThrows(BizException.class, () -> {
@@ -213,8 +217,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             when(activityMapper.selectById(1L)).thenReturn(activity);
             when(skuMapper.selectById(1L)).thenReturn(sku);
             when(productMapper.selectById(1L)).thenReturn(product);
-            when(stockRedisHelper.getStock(1L)).thenReturn(100);
-            when(stockRedisHelper.deduct(1L, 1)).thenReturn(true);
+            when(stockRedisHelper.reserve(1L, 1)).thenReturn(true);
             when(skuMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
             when(instanceMapper.insert(any(GroupBuyInstance.class))).thenAnswer(inv -> {
                 GroupBuyInstance inst = inv.getArgument(0);
@@ -263,7 +266,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             Long instanceId = 1L;
             GroupBuyJoinDto dto = new GroupBuyJoinDto();
             
-            GroupBuyInstance instance = createGroupBuyInstance(1L, 1L, 1L, 2, 1);
+            GroupBuyInstance instance = createGroupBuyInstance(1L, 1L, 2L, 2, 1);
             instance.setStatus(1);
             instance.setExpireAt(LocalDateTime.now().plusHours(1));
             
@@ -302,8 +305,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             when(activityMapper.selectById(1L)).thenReturn(activity);
             when(skuMapper.selectById(1L)).thenReturn(sku);
             when(productMapper.selectById(1L)).thenReturn(product);
-            when(stockRedisHelper.getStock(1L)).thenReturn(100);
-            when(stockRedisHelper.deduct(1L, 1)).thenReturn(true);
+            when(stockRedisHelper.reserve(1L, 1)).thenReturn(true);
             when(skuMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
             when(participantMapper.insert(any(GroupBuyParticipant.class))).thenReturn(1);
             when(instanceMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);

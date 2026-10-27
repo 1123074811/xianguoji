@@ -6,6 +6,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Collections;
 import java.util.List;
@@ -32,6 +34,64 @@ public class StockRedisHelper {
     }
 
     private static final String KEY_PREFIX = "xgj:stock:sku:";
+
+    /** 预扣成功后，由整个数据库事务的最终结果决定是否补偿。 */
+    public boolean reserve(Long skuId, int quantity) {
+        requireTransaction();
+        if (quantity <= 0) throw new IllegalArgumentException("预留库存数量必须为正数");
+        if (getStock(skuId) < 0) return true;
+        try {
+            if (!deduct(skuId, quantity)) return false;
+        } catch (RuntimeException ex) {
+            // Redis 超时可能发生在扣减成功后，结果未知时不能继续使用该缓存。
+            invalidateSafely(skuId);
+            throw ex;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) restoreSafely(skuId, quantity);
+                else if (status == STATUS_UNKNOWN) invalidateSafely(skuId);
+            }
+        });
+        return true;
+    }
+
+    /** 取消订单的数据库库存提交后，才释放 Redis 预留库存。 */
+    public void restoreAfterCommit(Long skuId, int quantity) {
+        requireTransaction();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                restoreSafely(skuId, quantity);
+            }
+        });
+    }
+
+    private void requireTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("库存预留与释放必须在数据库事务中执行");
+        }
+    }
+
+    private void restoreSafely(Long skuId, int quantity) {
+        try {
+            rollback(skuId, quantity);
+        } catch (RuntimeException ex) {
+            // 回补结果不确定时移除缓存，后续库存判断以数据库为准。
+            log.error("库存缓存回补失败，失效缓存 skuId={}", skuId, ex);
+            invalidateSafely(skuId);
+        }
+    }
+
+    private void invalidateSafely(Long skuId) {
+        try {
+            stringRedisTemplate.delete(KEY_PREFIX + skuId);
+        } catch (RuntimeException ex) {
+            log.error("库存缓存失效失败，需要对账 skuId={}", skuId, ex);
+        }
+    }
 
     /**
      * 设置 SKU 库存到 Redis（商品上架/库存变动时调用）
