@@ -5,7 +5,7 @@
       <view class="btn" @tap="goBack">
         <svg-icon name="arrow-back" :size="40" color="#2E7D32" />
       </view>
-      <text class="title">鲜果记</text>
+      <text class="title">商品详情</text>
       <view class="right-btns">
         <!-- #ifdef MP-WEIXIN -->
         <button class="btn share-btn" open-type="share">
@@ -23,15 +23,20 @@
       </view>
     </view>
 
-    <scroll-view scroll-y class="main-scroll">
+    <view v-if="!goods" class="detail-state">
+      <text>{{ loadError || '正在加载商品…' }}</text>
+      <button v-if="loadError && productId" @tap="loadDetail">重新加载</button>
+      <button v-if="loadError" @tap="goToHome">返回首页</button>
+    </view>
+    <scroll-view v-else scroll-y class="main-scroll">
       <!-- Image Carousel -->
-      <view class="carousel">
-        <swiper class="swiper" circular autoplay interval="3000">
+      <view v-if="displayImages.length" class="carousel">
+        <swiper class="swiper" circular :autoplay="displayImages.length > 1" :interval="3000" @change="slideIndex = $event.detail.current">
           <swiper-item v-for="(img, index) in displayImages" :key="index">
             <image :src="img" mode="aspectFill" class="slide-image" />
           </swiper-item>
         </swiper>
-        <view class="indicator">{{ displayImages.length > 0 ? 1 : 0 }}/{{ displayImages.length }}</view>
+        <view class="indicator">{{ slideIndex + 1 }}/{{ displayImages.length }}</view>
       </view>
 
       <!-- Price & Buy Tabs -->
@@ -145,12 +150,15 @@
       </view>
 
       <!-- Product Details -->
-      <view class="product-detail-section">
+      <view v-if="goods.videoUrl || goods.description || goods.detailImages.length" class="product-detail-section">
         <view class="detail-title-bar">
           <view class="accent-bar"></view>
           <text class="detail-title">产品详情</text>
         </view>
-        <view class="detail-content" v-if="goods">
+        <view class="detail-content">
+          <video v-if="goods.videoUrl && !videoFailed" class="detail-video"
+            :src="resolveImageUrl(goods.videoUrl)" :poster="displayImages[0]" controls @error="videoFailed = true" />
+          <text v-if="videoFailed">视频暂时无法播放</text>
           <rich-text v-if="goods.description" class="detail-text" :nodes="goods.description"></rich-text>
           <template v-if="goods.detailImages.length">
             <image v-for="(img, idx) in goods.detailImages" :key="idx" class="detail-img" :src="resolveImageUrl(img)" mode="widthFix" />
@@ -160,7 +168,7 @@
     </scroll-view>
 
     <!-- Bottom Action Bar -->
-    <view class="bottom-action">
+    <view v-if="goods" class="bottom-action">
       <view class="nav-btns">
         <view class="nav-item" @tap="goToChat">
           <svg-icon name="chat" :size="40" color="#757575" />
@@ -240,7 +248,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { onShareAppMessage } from '@dcloudio/uni-app';
+import { onLoad, onShareAppMessage } from '@dcloudio/uni-app';
 import { useCartStore } from '@/stores/cart';
 import { useUserStore } from '@/stores/user';
 import { catalogApi } from '@/api/modules/catalog';
@@ -259,6 +267,9 @@ import type { GroupBuyActivityVO } from '@/api/types/promo';
 const cartStore = useCartStore();
 
 const productId = ref(0);
+const loadError = ref('');
+const slideIndex = ref(0);
+const videoFailed = ref(false);
 const goods = ref<ProductDetailVO | null>(null);
 const reviewSummary = ref<ReviewSummaryVO | null>(null);
 const reviews = ref<ReviewVO[]>([]);
@@ -288,8 +299,8 @@ const canGroupBuy = computed(() => {
 
 const displayImages = computed(() => {
   if (!goods.value) return [];
-  const raw = goods.value.carouselImages.length > 0 ? goods.value.carouselImages : [goods.value.mainImage];
-  return raw.map(resolveImageUrl);
+  const images = goods.value.carouselImages.filter(Boolean);
+  return (images.length ? images : [goods.value.mainImage]).map(resolveImageUrl).filter(Boolean);
 });
 
 function decodeHtmlEntities(str: string): string {
@@ -304,12 +315,21 @@ function decodeHtmlEntities(str: string): string {
 }
 
 async function loadDetail() {
+  loadError.value = '';
   try {
     const detail = await catalogApi.productDetail(productId.value);
+    if (!detail?.id) {
+      loadError.value = '商品不存在或已下架';
+      return;
+    }
+    detail.skuList ??= [];
+    detail.carouselImages ??= [];
+    detail.detailImages ??= [];
     if (detail.description) {
       detail.description = decodeHtmlEntities(detail.description);
     }
     goods.value = detail;
+    void recordFootprint();
     isFavorite.value = detail.isFavorite;
     // 设置默认SKU
     const defaultSku = detail.skuList.find(s => s.isDefault === 1) || detail.skuList[0];
@@ -337,21 +357,22 @@ async function loadDetail() {
       }
     }
   } catch (e) {
+    loadError.value = '商品详情加载失败，请稍后重试';
     console.warn('加载商品详情失败', e);
   }
 }
 
-onMounted(() => {
-  console.error('[DEBUG] onMounted fired');
-  const pages = getCurrentPages();
-  const page = pages[pages.length - 1] as any;
-  console.error('[DEBUG] page options=', JSON.stringify(page?.options));
-  productId.value = Number(page?.options?.id || page?.options?.productId || 0);
-  console.error('[DEBUG] productId=', productId.value);
-  if (productId.value) {
-    loadDetail();
-    recordFootprint();
+onLoad((options) => {
+  const id = Number(options?.id || options?.productId);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    loadError.value = '商品链接无效';
+    return;
   }
+  productId.value = id;
+  void loadDetail();
+});
+
+onMounted(() => {
   activityTimer = setInterval(() => { now.value = Date.now(); }, 1000);
 });
 
@@ -370,7 +391,8 @@ async function recordFootprint() {
 }
 
 function goBack() {
-  uni.navigateBack();
+  if (getCurrentPages().length > 1) uni.navigateBack();
+  else goToHome();
 }
 
 function formatActivityTime(t?: string) {
@@ -508,8 +530,9 @@ async function handleLaunchGroup() {
 }
 
 function copyShareLink() {
+  if (!goods.value) return;
   const path = `/pagesA/goods-detail/index?id=${productId.value}`;
-  const base = typeof window !== 'undefined' ? window.location.origin : '';
+  const base = typeof window !== 'undefined' ? window.location.origin + window.location.pathname + '#' : '';
   uni.setClipboardData({
     data: base ? `${base}${path}` : path,
     success: () => uni.showToast({ title: '链接已复制', icon: 'success' }),
@@ -580,6 +603,24 @@ onShareAppMessage(() => {
       border: none;
     }
   }
+}
+
+.detail-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: $space-4;
+  button {
+    color: $color-primary;
+    font-size: $font-lg;
+  }
+}
+
+.detail-video {
+  width: 100%;
+  height: 400rpx;
 }
 
 .main-scroll {
