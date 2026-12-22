@@ -2,6 +2,8 @@
 
 鲜果记是一个面向精品水果零售场景的前后端分离电商系统，覆盖用户端小程序/H5、商家端后台管理和 Spring Boot 后端服务。项目支持商品浏览、分类检索、购物车、下单支付流程、地址/自提点、优惠券、拼团、评价、消息、商家商品与订单管理、统计报表等核心业务。
 
+本机运行优先使用 [Docker Compose](#docker-compose-本机运行)，在根目录执行 `docker compose up -d --no-build --wait`。
+
 ## 项目概览
 
 | 项目 | 说明 |
@@ -204,7 +206,7 @@ Copy-Item xianguoji-server/.env.example xianguoji-server/.env
 | `JWT_SECRET` / `JWT_SECRET_V1` | JWT 密钥，建议至少 32 字节 |
 | `WECHAT_APPID` | 微信小程序 AppID |
 | `WECHAT_SECRET` | 微信小程序 Secret |
-| `ADMIN_INIT_PASSWORD` | 初始管理员密码（可选）。仅在 `admin` 账号不存在时生效，已存在则不改动；留空则随机生成并在首次启动日志打印一次 |
+| `ADMIN_INIT_PASSWORD` | 初始管理员密码（可选）。仅在 `admin` 账号不存在时生效，已存在则不改动；留空则跳过创建，生产环境默认关闭初始化 |
 | `ALIYUN_OSS_ENDPOINT` | 阿里云 OSS Endpoint |
 | `ALIYUN_OSS_ACCESS_KEY_ID` | 阿里云 OSS AccessKey ID |
 | `ALIYUN_OSS_ACCESS_KEY_SECRET` | 阿里云 OSS AccessKey Secret |
@@ -434,63 +436,59 @@ xianguoji-server/src/main/resources/mapper/
 - 表结构以 `database/schema.sql` 和 `database/migrations/` 为准。
 - 修改表结构后，应同步更新数据库脚本，避免本地、部署和 Docker 初始化环境不一致。
 
-## Docker Compose 部署
+## Docker Compose 本机运行
 
-根目录提供 `docker-compose.yml`，包含：
+本机默认使用 Compose 项目 `xianguoji-local`。在项目根目录启动 Docker Desktop 后执行
 
-- `app`：后端应用，端口 `8080`
-- `mysql`：MySQL，初始化执行 `database/schema.sql`
-- `redis`：Redis 7 Alpine，开启 AOF 持久化
-- `mysql_data`、`redis_data`、`upload_data`、`app_logs` 数据卷
-
-使用前需要在根目录准备 `.env`，至少包含：
-
-```env
-MYSQL_PASSWORD=your_mysql_password
-REDIS_PASSWORD=your_redis_password
-DRUID_USER=druid
-DRUID_PASSWORD=your_druid_password
-JWT_SECRET=your_jwt_secret_at_least_32_bytes
-WECHAT_APPID=your_wechat_appid
-WECHAT_SECRET=your_wechat_secret
+```powershell
+docker compose up -d --no-build --wait
 ```
 
-后端镜像依赖已打包的 JAR：
+| 服务 | 入口或存储 |
+|---|---|
+| 用户端 H5 | http://127.0.0.1:5173/ |
+| 商家端 | http://127.0.0.1:5174/login |
+| Java 17 后端 | http://127.0.0.1:18080/actuator/health |
+| MySQL 9.1 | 内部网络 mysql:3306，库名 xianguoji |
+| Redis 7 | 内部网络 redis:6379，启用 AOF |
 
-```bash
-cd xianguoji-server
-mvn clean package -DskipTests
+用 `docker compose ps` 查看健康状态，`docker compose logs -f app` 查看后端日志。使用 `docker compose stop` 停止全部服务。日常运行无需启动 Windows 上的 Java、MySQL、Redis 或前端开发服务。
+
+### 首次构建与更新
+
+Windows 需要 JDK 17、Maven、Node.js 和 Docker Desktop。根目录的 `.env` 需要配置 MYSQL_USER=root、MYSQL_PASSWORD、REDIS_PASSWORD、DRUID_USER、DRUID_PASSWORD、JWT_SECRET（至少 32 字符）、WECHAT_APPID、WECHAT_SECRET。请勿提交密钥或数据库备份。源代码更新后运行
+
+```powershell
+.\scripts\start-docker.ps1 -Rebuild
 ```
 
-然后在项目根目录启动：
+脚本分别构建三个应用镜像，两个前端均通过 Nginx 同源转发到后端，商家端也通过同一入口连接 WebSocket。省略 `-Rebuild` 可直接启动已有镜像。开发用短信和支付仍为模拟流程，服务仅发布在回环地址。
 
-```bash
-docker compose up -d --build
-```
+### 数据保留
 
-查看服务状态：
+数据库、Redis、文件上传、后端日志分别持久化在 mysql_data、redis_data、upload_data、app_logs 命名卷。仅空数据库卷会执行 `database/schema.sql`。已迁移的库独立于 Windows MySQL，重启及更新镜像均保留容器内修改。不要对日常环境执行 `down -v`。新图片写入上传卷，原有外部图片 URL 仍由原服务提供。
 
-```bash
-docker compose ps
-```
+### Docker 订单与告警回归
 
-查看后端日志：
+从项目根目录运行以下命令。测试需要 Python 3.10 以上、Docker Compose 和已构建的本地应用镜像。告警接收器使用 Node 22 Alpine 镜像。
 
-```bash
-docker compose logs -f app
-```
+~~~powershell
+docker pull node:22-alpine
+python scripts/docker-e2e.py
+~~~
 
-停止服务：
+脚本使用独立的临时 Compose 项目、随机账号密码和回环地址随机端口。只加载表结构与合成数据。测试使用模拟短信、预置的测试验证码和模拟支付，依次验证领券、加购、结算、下单、支付、接单、申请退款、审批、重复审批与资源恢复。测试后清理临时栈。可选浏览器模式需要 Python Playwright 与 Chromium，设置 `TEST_BROWSER=1` 后运行同一脚本，在浏览器中执行退款申请及审批，跳过独立告警用例。
 
-```bash
-docker compose down
-```
+### 安全告警
 
-如需同时删除数据卷，请谨慎执行：
+配置根目录 `.env` 中的 `SECURITY_ALERT_WEBHOOK` 后，通过 `docker compose up -d --no-build --wait` 重新加载配置。未配置时只记录事件。本地回归使用隔离的模拟接收器，不会向外部发送告警。
 
-```bash
-docker compose down -v
-```
+当前单实例在 Redis 7 上每 10 秒轮询一次，高危事件推送失败时保留在消费者组中，最多尝试 3 次（含首次）。达到上限后写入 `xgj:sec:events:failed`，保留原事件 ID、内容和尝试次数，再确认原消息。可用以下命令查看待处理及失败数量。
+
+~~~powershell
+docker compose exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli XPENDING xgj:sec:events sec-alerter'
+docker compose exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli XLEN xgj:sec:events:failed'
+~~~
 
 ## 服务器部署
 
