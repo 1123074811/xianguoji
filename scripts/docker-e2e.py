@@ -1,0 +1,323 @@
+"""Run against an ephemeral Compose project only. Requires Docker Desktop and Python 3.10+."""
+import json
+import os
+import re
+import secrets
+import socket
+import subprocess
+import tempfile
+import time
+from decimal import Decimal
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = "xgj-e2e-" + secrets.token_hex(5)
+PASSWORD = secrets.token_hex(16)
+ENV = dict(os.environ, TEST_PASSWORD=PASSWORD, TEST_JWT=secrets.token_hex(32),
+           TEST_IMAGE=os.environ.get("TEST_IMAGE", "xianguoji-server:local"))
+def loopback_port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+ENV['TEST_USER_PORT'] = str(loopback_port())
+ENV['TEST_MERCHANT_PORT'] = str(loopback_port())
+while ENV['TEST_MERCHANT_PORT'] == ENV['TEST_USER_PORT']:
+    ENV['TEST_MERCHANT_PORT'] = str(loopback_port())
+CONFIG = r"""
+services:
+  mysql:
+    image: mysql:9.1
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_DATABASE: xianguoji
+      MYSQL_ROOT_PASSWORD: ${TEST_PASSWORD}
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    command: --lower-case-table-names=1 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$${MYSQL_ROOT_PASSWORD}\" mysql --protocol=TCP -h127.0.0.1 -uroot xianguoji -e 'SELECT 1'"]
+      interval: 2s
+      retries: 60
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDISCLI_AUTH: ${TEST_PASSWORD}
+    command: ["sh","-c",'exec redis-server --requirepass "$${REDISCLI_AUTH}"']
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 2s
+      retries: 20
+  sink:
+    image: node:22-alpine
+    command: ["node","/sink.js"]
+    volumes:
+      - ./sink.js:/sink.js:ro
+  app:
+    image: ${TEST_IMAGE}
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      sink: {condition: service_started}
+    ports: ["127.0.0.1::8080"]
+    environment:
+      TZ: Asia/Shanghai
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_APPLICATION_JSON: '{"xianguoji":{"init-admin":{"enabled":true},"sms":{"provider":"mock"}}}'
+      ADMIN_INIT_PASSWORD: ${TEST_PASSWORD}
+      MYSQL_HOST: mysql
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${TEST_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${TEST_PASSWORD}
+      JWT_SECRET: ${TEST_JWT}
+      WECHAT_APPID: test
+      WECHAT_SECRET: test
+      CORS_ALLOWED_ORIGINS: http://127.0.0.1:${TEST_USER_PORT},http://127.0.0.1:${TEST_MERCHANT_PORT}
+      XIANGUOJI_UPLOAD_LOCAL: "true"
+      SECURITY_ALERT_WEBHOOK: http://sink:8081/alerts
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP"]
+      interval: 2s
+      retries: 60
+"""
+# Only synthetic events are delivered inside the test network.
+SINK = r"""
+const counts = {};
+require('http').createServer((req, res) => {
+  let raw = '';
+  req.on('data', b => raw += b);
+  req.on('end', () => {
+    const text = JSON.parse(raw).text.content;
+    const kind = text.includes('recover "quoted"\nline') ? 'recover' : 'reject';
+    counts[kind] = (counts[kind] || 0) + 1;
+    console.log(kind, counts[kind]);
+    if (kind === 'recover' && counts[kind] === 1) res.statusCode = 503;
+    res.end(JSON.stringify({errcode: kind === 'reject' ? 123 : 0}));
+  });
+}).listen(8081);
+"""
+SEED = """
+INSERT INTO shop(id,name,is_open) VALUES(1,'Test shop',1);
+INSERT INTO pickup_point(id,name,address,status) VALUES(1,'Test pickup','Test address',1);
+INSERT INTO product(id,name,category_id,main_image,min_price,max_price,total_stock,status)
+VALUES(1,'Test product',1,'/static/images/logo.png',10,10,10,1);
+INSERT INTO product_sku(id,product_id,spec_name,price,stock,status,is_default)
+VALUES(2,1,'500g',10,10,1,1);
+INSERT INTO coupon(id,name,type,amount,min_amount,total,valid_type,valid_days,scope,scope_product_ids,status)
+VALUES(1,'Test coupon',2,0.85,10,5,2,7,2,'[1]',1);
+"""
+
+def compose(*args):
+    cmd = ['docker','compose','-p',PROJECT,'-f',str(folder/'compose.yaml'),*args]
+    return subprocess.check_output(cmd, env=ENV, encoding='utf8').strip()
+
+def redis(*args):
+    return compose('exec','-T','redis','redis-cli','--raw',*args)
+
+def sql(query):
+    return compose('exec','-T','mysql','sh','-c',
+                   'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -uroot -N xianguoji -e "$1"', 'test', query)
+
+def api(path, data=None, token=None):
+    headers = {'Content-Type':'application/json', 'User-Agent':'XGJ-Integration-Test/1.0'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    request = Request(base + '/api/' + path, headers=headers,
+                      data=None if data is None else json.dumps(data).encode())
+    with urlopen(request, timeout=15) as response:
+        result = json.load(response, parse_float=Decimal)
+    if result['code'] != 0:
+        raise RuntimeError(f"{path}: {result['code']} {result.get('msg')}")
+    return result.get('data')
+
+
+def browser_refund(no, user, staff_login):
+    """Drive both clients with their test sessions. Never send an API request to the review database."""
+    from playwright.sync_api import sync_playwright
+    import base64
+    from urllib.parse import urlsplit
+    user_url = 'http://' + compose('port','user','80')
+    staff_url = 'http://' + compose('port','merchant','80')
+    assert all(url.startswith('http://127.0.0.1:') for url in (user_url, staff_url))
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            buyer = browser.new_page(viewport={'width':390,'height':844})
+            buyer.set_default_timeout(12000)
+            # Start from an authenticated session issued by this test stack.
+            buyer.on("pageerror", lambda e: print("buyer page error",str(e)[:120]))
+            buyer.goto(user_url + '/')
+            buyer.wait_for_url("**/pages/index/index**")
+            # The H5 shell can render without ever requesting the product.
+            with buyer.expect_response(lambda r: r.url.endswith('/api/pub/product/1')) as product:
+                buyer.goto(user_url + '/#/pagesA/goods-detail/index?id=1')
+            assert product.value.status == 200
+            for attempt in range(2):
+                if attempt:
+                    buyer.reload()
+                assert buyer.locator('.goods-title').inner_text().strip() == 'Test product'
+                assert buyer.locator('.spec-item.active').inner_text().strip() == '500g'
+                assert buyer.locator('.carousel .indicator').inner_text().strip() == '1/1'
+            print('PASS browser: guest product details and reload', flush=True)
+            mask = 'xgj2025'
+            encoded = base64.b64encode(bytes(ord(c)^ord(mask[i%len(mask)]) for i,c in enumerate(user))).decode()
+            buyer.evaluate("t => localStorage.setItem('token',t)",encoded)
+            buyer.goto(user_url + '/#/pagesB/order-detail/index?orderNo='+no)
+            buyer.reload()
+            buyer.get_by_text('申请售后', exact=True).first.click()
+            with buyer.expect_response(lambda r: r.url.endswith('/api/u/refund')) as response:
+                buyer.get_by_text('提交申请', exact=True).last.click()
+            assert response.value.status == 200, (response.value.status, response.value.text()[:100])
+            refund = response.value.json()['data']['refundNo']
+            buyer.get_by_text('退款中', exact=True).first.wait_for()
+            print('PASS browser: buyer refund submitted',flush=True)
+
+            seller = browser.new_page()
+            seller.set_default_timeout(12000)
+            seller.on("pageerror", lambda e: print("seller page error",str(e)[:120]))
+            seller.on('requestfailed',lambda req: print('Failed:',urlsplit(req.url).path,req.failure))
+            # Never let a stale build send test traffic to the review API.
+            seller.route('http://127.0.0.1:18080/**',lambda route: route.abort())
+            seller.route_web_socket('ws://127.0.0.1:18080/**',lambda ws: None)
+            seller.goto(staff_url+'/login')
+            seller.evaluate("""v=>{localStorage.setItem('admin_token',v.token);
+                localStorage.setItem('admin_info', JSON.stringify(v.userInfo))}""",staff_login)
+            seller.goto(staff_url+'/orders/'+no)
+            print('Merchant order page loaded',flush=True)
+            seller.get_by_text('同意退款',exact=True).first.click()
+            seller.get_by_text('确认退款',exact=True).last.click()
+            seller.get_by_text('已退款',exact=True).first.wait_for()
+            buyer.reload()
+            buyer.get_by_text('已退款',exact=True).first.wait_for()
+            print('PASS browser: merchant approval and buyer sees refunded',flush=True)
+            return refund
+        finally:
+            browser.close()
+
+
+def checkout():
+    # The disposable test instance uses the real login handlers and synthetic credentials.
+    phone = '13800000001'
+    api('pub/auth/sms/send', {'phone':phone})
+    user = api('pub/auth/login/sms', {'phone':phone, 'code':'1234'})['token']
+    key = secrets.token_hex(16)
+    answer = secrets.token_hex(2)
+    redis('SET', 'captcha:' + key, answer, 'EX', '60')
+    staff_login = api('pub/admin/login', {'username':'admin','password':PASSWORD,
+                'captchaKey':key,'captchaCode':answer})
+    staff = staff_login['token']
+    print('PASS mock SMS login and test merchant login', flush=True)
+    api('u/coupon/1/receive', {}, user)
+    claim = api('u/coupon/list?status=0', token=user)[0]
+    redis('SET','xgj:stock:sku:2','10')
+    api('u/cart', {'skuId':2,'quantity':2}, user)
+    item = api('u/cart/list', token=user)['items'][0]
+    assert item['quantity'] == 2 and item['selected'] == 1
+    dto = {'deliveryType':2,'pickupPointId':1,'cartItemIds':[item['id']],
+           'userCouponId':claim['id']}
+    quote = api('u/order/preview',dto,user)
+    assert quote['items'][0]['productId'] == 1
+    assert Decimal(quote['goodsAmount']) == 20 and Decimal(quote['couponAmount']) == 3
+    assert Decimal(quote['payAmount']) == 17
+    print('PASS coupon, cart, quote: 20 - 3 = 17',flush=True)
+    no = api('u/order/submit',dict(dto,payMethod='mock'),user)['orderNo']
+    order = 'u/order/' + no
+    def state(status, paid):
+        obj = api(order,token=user)
+        assert (obj['status'],obj['payStatus']) == (status,paid), (obj['status'],obj['payStatus'])
+        assert Decimal(obj['payAmount']) == 17
+        print('PASS order state',status,'pay status',paid,flush=True)
+    state(0,0)
+    assert not api('u/cart/list',token=user)['items']
+    assert sql('SELECT stock,sales FROM product_sku WHERE id=2') == '8\t2'
+    assert redis('GET','xgj:stock:sku:2') == '8'
+    assert sql('SELECT status FROM user_coupon') == '1'
+    payment = api(order+'/pay',{},user)
+    assert payment['payChannel']=='MOCK' and payment['payNo']
+    state(1,1)
+    api('admin/order/'+no+'/accept',{},staff)
+    state(2,1)
+    if browser_mode:
+        refund = browser_refund(no, user, staff_login)
+    else:
+        refund = api('u/refund',{'orderNo':no,'type':1,'reason':'Integration test'},user)['refundNo']
+        state(7,1)
+        review = api('admin/order/'+no,token=staff)
+        assert review['refundNo'] == refund and review['refundReason'] == 'Integration test'
+        assert api('u/refund/'+refund,token=user)['status'] == 0
+        api('admin/refund/'+refund+'/approve',{},staff)
+    approve = 'admin/refund/'+refund+'/approve'
+    state(8,2)
+    info = api('u/refund/'+refund,token=user)
+    assert info['status']==3 and info['orderNo']==no and Decimal(info['amount'])==17
+    assert info['refundChannel']=='MOCK' and info['refundTransactionId']
+    api(approve,{},staff)
+    assert sql('SELECT stock,sales FROM product_sku WHERE id=2') == '10\t0'
+    assert sql('SELECT total_stock,sales FROM product WHERE id=1') == '10\t0'
+    assert redis('GET','xgj:stock:sku:2') == '10'
+    assert sql('SELECT status, order_id IS NULL, used_at IS NULL FROM user_coupon') == '0\t1\t1'
+    assert sql('SELECT COUNT(*) FROM refund') == '1'
+    assert sql('SELECT GROUP_CONCAT(to_status ORDER BY id) FROM order_status_log') == '0,1,2,7,8'
+    print('PASS refund 17, duplicate approval, stock, sales, coupon and transition history',flush=True)
+
+def alert_test():
+    stream = 'xgj:sec:events'
+    recovery = redis('XADD',stream,'*','type','IP_BANNED','detail','recover "quoted"\nline')
+    rejected = redis('XADD',stream,'*','type','IDOR_ATTEMPT','detail','reject')
+    deadline = time.monotonic()+100
+    while time.monotonic()<deadline:
+        if redis('XLEN',stream+':failed') == '1':
+            break
+        time.sleep(2)
+    else:
+        raise RuntimeError('Missing failed event: '+compose('logs','--no-color','sink')[-300:])
+    failed = redis('XRANGE',stream+':failed','-','+').splitlines()
+    assert rejected in failed and recovery not in failed and '3' in failed
+    assert redis('XPENDING',stream,'sec-alerter').splitlines()[0]=='0'
+    assert redis('HLEN',stream+':attempts') == '0'
+    log = compose('logs','--no-color','sink')
+    print(log,flush=True)
+    assert log.count('recover ') == 2 and log.count('reject ') == 3
+    print('PASS 503 retry, business error quarantine after 3 attempts, pending=0',flush=True)
+
+if __name__ == '__main__':
+    browser_mode = os.environ.get('TEST_BROWSER') == '1'
+    if browser_mode:
+        for client in ('user','merchant'):
+            image = ENV['TEST_IMAGE'].replace('xianguoji-server:', 'xianguoji-'+client+':')
+            port = ENV['TEST_USER_PORT'] if client == 'user' else ENV['TEST_MERCHANT_PORT']
+            CONFIG += f"""
+  {client}:
+    image: {image}
+    ports: ["127.0.0.1:{port}:80"]
+    depends_on:
+      app: {{condition: service_healthy}}
+"""
+    if not __debug__:
+        raise RuntimeError('Assertions must be enabled')
+    with tempfile.TemporaryDirectory(prefix=PROJECT) as tmp:
+        folder = Path(tmp)
+        schema = (ROOT/'database/schema.sql').read_text(encoding='utf8')
+        tables = re.findall(r'^CREATE TABLE .*?^\) ENGINE=.*?;$', schema, re.M|re.S)
+        assert len(tables) >= 36 and not any('INSERT INTO' in t for t in tables)
+        (folder/'init.sql').write_text('SET NAMES utf8mb4;\n'+'\n'.join(tables)+SEED,encoding='utf8')
+        (folder/'compose.yaml').write_text(CONFIG,encoding='utf8')
+        (folder/'sink.js').write_text(SINK,encoding='utf8')
+        try:
+            compose('up','-d','--wait','--wait-timeout','170','--pull','never')
+            base = 'http://'+compose('port','app','8080')
+            assert base.startswith('http://127.0.0.1:')
+            print('PASS isolated stack ready',flush=True)
+            checkout()
+            if not browser_mode:
+                alert_test()
+        except Exception:
+            for line in compose('logs','--no-color','--tail','150','app').splitlines():
+                if any(x in line for x in ['Caused by:', ' ERROR ', 'Exception:', '[S-17]']):
+                    print(line[:210])
+            raise
+        finally:
+            compose('down','--volumes','--timeout','12')
