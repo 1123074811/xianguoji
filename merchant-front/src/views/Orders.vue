@@ -184,26 +184,27 @@ import PopInput from '@/components/PopInput.vue';
 
 const tabs: { label: string; value?: number }[] = [
   { label: '全部' },
+  { label: '待付款', value: 0 },
   { label: '待接单', value: 1 },
   { label: '备货中', value: 2 },
   { label: '配送中', value: 3 },
+  { label: '待自提', value: 4 },
   { label: '已完成', value: 5 },
-  { label: '退款中', value: 6 },
-  { label: '已退款', value: 7 },
-  { label: '已拒单', value: 8 },
-  { label: '已取消', value: 0 },
+  { label: '已取消', value: 6 },
+  { label: '退款中', value: 7 },
+  { label: '已退款', value: 8 },
 ];
 
 const STATUS_MAP: Record<number, { label: string; cls: string }> = {
-  0: { label: '已取消', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
+  0: { label: '待付款', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
   1: { label: '待接单', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
   2: { label: '备货中', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
   3: { label: '配送中', cls: 'bg-green-50 text-green-700 border-green-200' },
-  4: { label: '已送达', cls: 'bg-green-50 text-green-700 border-green-200' },
+  4: { label: '待自提', cls: 'bg-green-50 text-green-700 border-green-200' },
   5: { label: '已完成', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
-  6: { label: '退款中', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
-  7: { label: '已退款', cls: 'bg-purple-100 text-purple-700 border-purple-300' },
-  8: { label: '已拒单', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+  7: { label: '退款中', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
+  8: { label: '已退款', cls: 'bg-purple-100 text-purple-700 border-purple-300' },
+  6: { label: '已取消', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
 };
 
 const activeStatus = ref<number | undefined>(undefined);

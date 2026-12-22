@@ -38,7 +38,7 @@
       </view>
 
       <!-- Tracking (配送单时显示) -->
-      <view class="tracking-card card no-padding overflow-hidden" v-if="order && order.deliveryType === 1 && order.status >= 30">
+      <view class="tracking-card card no-padding overflow-hidden" v-if="order && order.deliveryType === 1 && order.status === 3">
         <!-- TODO: 联调-接入骑手位置API -->
         <view class="rider-info">
           <view class="left">
@@ -75,9 +75,13 @@
             <text class="label">运费</text>
             <text class="value">¥{{ order.deliveryFee }}</text>
           </view>
-          <view class="row" v-if="order.discountAmount !== '0.00'">
+          <view class="row" v-if="Number(order.discountAmount) > 0">
             <text class="label">优惠</text>
             <text class="value discount">-¥{{ order.discountAmount }}</text>
+          </view>
+          <view class="row" v-if="Number(order.couponAmount) > 0">
+            <text class="label">优惠券</text>
+            <text class="value discount">-¥{{ order.couponAmount }}</text>
           </view>
           <view class="row total">
             <text class="label">实付款</text>
@@ -104,8 +108,8 @@
     </scroll-view>
 
     <!-- Bottom Actions -->
-    <view class="bottom-bar" v-if="order">
-      <button v-if="order.status >= 3" class="action-btn outline" @tap="handleRefund">申请售后</button>
+    <view class="bottom-bar" v-if="order && order.payStatus === 1 && order.status >= 1 && order.status <= 5">
+      <button class="action-btn outline" :disabled="submittingRefund" @tap="handleRefund">申请售后</button>
       <button v-if="order.status === 3" class="action-btn primary" @tap="handleConfirm">确认收货</button>
     </view>
   </view>
@@ -113,6 +117,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
 import { orderApi } from '@/api/modules/order';
 import { resolveImageUrl } from '@/utils/image';
 import SvgIcon from '@/components/svg-icon.vue';
@@ -144,10 +149,8 @@ const groupCountdown = computed(() => {
   return `${Math.max(1, m)}分`;
 });
 
-onMounted(async () => {
-  const pages = getCurrentPages();
-  const page = pages[pages.length - 1] as any;
-  orderNo.value = page?.options?.orderNo || '';
+onLoad(async (options) => {
+  orderNo.value = options?.orderNo || '';
   if (orderNo.value) {
     try {
       order.value = await orderApi.detail(orderNo.value);
@@ -155,6 +158,9 @@ onMounted(async () => {
       console.warn('加载订单详情失败', e);
     }
   }
+});
+
+onMounted(() => {
   timer = setInterval(() => { now.value = Date.now(); }, 1000);
 });
 
@@ -183,9 +189,29 @@ async function handleConfirm() {
   });
 }
 
-async function handleRefund() {
-  if (!order.value) return;
-  uni.navigateTo({ url: `/pagesC/refund/index?orderNo=${order.value.orderNo}` });
+const submittingRefund = ref(false);
+function handleRefund() {
+  const current = order.value;
+  if (!current || submittingRefund.value) return;
+  uni.showModal({
+    title: '申请全额退款',
+    content: '确认申请退回实付金额 ¥' + current.payAmount + '？申请将提交商家审核。',
+    confirmText: '提交申请',
+    success: async (res) => {
+      if (!res.confirm || submittingRefund.value || current.status === 7) return;
+      submittingRefund.value = true;
+      try {
+        await orderApi.submitRefund({ orderNo: current.orderNo, type: 1, reason: '用户申请全额退款' });
+        current.status = 7;
+        uni.showToast({ title: '退款申请已提交', icon: 'success' });
+        order.value = await orderApi.detail(current.orderNo);
+      } catch (error) {
+        console.warn('退款申请或订单刷新失败', error);
+      } finally {
+        submittingRefund.value = false;
+      }
+    },
+  });
 }
 </script>
 

@@ -98,6 +98,7 @@ export interface RefundVO {
   createdAt: string;
 }
 export interface RefundSubmitDto {
+  type: 1 | 2;
   orderNo: string;
   reason: string;
   images?: string[];

@@ -41,7 +41,7 @@ export const orderApi = {
     request<void>({ url: `/api/u/order/${orderNo}/repurchase`, method: 'POST' }),
 
   submitRefund: (data: RefundSubmitDto) =>
-    request<RefundVO>({ url: '/api/u/refund', method: 'POST', data }),
+    request<{ refundNo: string }>({ url: '/api/u/refund', method: 'POST', data }),
 
   refundDetail: (refundNo: string) =>
     request<RefundVO>({ url: `/api/u/refund/${refundNo}` }),

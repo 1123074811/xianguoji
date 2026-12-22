@@ -5,6 +5,8 @@
 export interface AdminOrderVO {
   id: number;
   orderNo: string;
+  refundNo?: string;
+  refundReason?: string;
   status: number;
   payStatus: number;
   deliveryType: 1 | 2;

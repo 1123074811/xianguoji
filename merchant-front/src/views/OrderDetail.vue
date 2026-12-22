@@ -15,7 +15,15 @@
           {{ statusBadge(order.status).label }}
         </span>
       </div>
-      <div class="flex items-center justify-between">
+      <div v-if="order.status >= 6" class="text-sm text-slate-600">
+        <template v-if="order.status === 7">
+          <p>退款单号 {{ order.refundNo || '暂无' }}</p>
+          <p class="mt-2">申请原因 {{ order.refundReason || '未填写' }}</p>
+        </template>
+        <p v-else-if="order.status === 8">已退款 ¥{{ order.payAmount }}</p>
+        <p v-else>{{ order.cancelReason || '订单已取消' }}</p>
+      </div>
+      <div v-else class="flex items-center justify-between">
         <div v-for="(step, i) in progressSteps" :key="i" class="flex-1 flex items-center">
           <div class="flex flex-col items-center flex-1">
             <div class="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold"
@@ -113,12 +121,20 @@
     <!-- Bottom Action Bar -->
     <div class="fixed bottom-0 right-0 left-60 h-20 bg-white border-t border-slate-200 px-gutter flex items-center justify-end gap-gutter z-50">
       <button class="px-6 py-2.5 rounded-lg border border-slate-200 text-slate-600 font-label-bold hover:bg-slate-50" @click="$router.push('/orders')">返回列表</button>
+      <template v-if="order.status === 7 && order.refundNo && ['owner', 'admin', 'finance'].includes(admin.staffRole)">
+        <PopInput title="拒绝退款" message="请填写拒绝原因" placeholder="拒绝原因" type="danger" confirm-text="确认拒绝" placement="top" @confirm="reviewRefund(false, $event)">
+          <button :disabled="reviewing" class="px-6 py-2.5 rounded-lg border border-error text-error">拒绝退款</button>
+        </PopInput>
+        <Popconfirm title="同意退款" :message="'确认退回实付金额 ¥' + order.payAmount + '？'" type="info" confirm-text="确认退款" placement="top" @confirm="reviewRefund(true)">
+          <button :disabled="reviewing" class="px-6 py-2.5 rounded-lg bg-primary text-white">同意退款</button>
+        </Popconfirm>
+      </template>
       <button v-if="order.status === 1" class="px-6 py-2.5 rounded-lg border border-primary text-primary font-label-bold hover:bg-primary/5" @click="onAccept">接单</button>
       <PopInput v-if="order.status === 1" title="拒单原因" :message="`拒单 ${order.orderNo} 后金额将原路退回，请填写拒单原因。`" placeholder="请输入拒单原因" type="danger" confirm-text="确认拒单" placement="top" @confirm="onReject($event)">
         <button class="px-6 py-2.5 rounded-lg border border-error text-error font-label-bold hover:bg-error/5">拒单</button>
       </PopInput>
       <button v-if="order.status === 2" class="px-10 py-2.5 rounded-lg bg-primary text-white font-label-bold shadow-md hover:bg-primary-container" @click="onShip">标记发货</button>
-      <PopInput v-if="order.deliveryType === 2 && order.status === 2" title="核销自提码" message="请输入用户出示的自提码进行核销。" placeholder="输入自提码" type="info" confirm-text="核销" placement="top" @confirm="onPickupVerify($event)">
+      <PopInput v-if="order.deliveryType === 2 && order.status === 4" title="核销自提码" message="请输入用户出示的自提码进行核销。" placeholder="输入自提码" type="info" confirm-text="核销" placement="top" @confirm="onPickupVerify($event)">
         <button class="px-10 py-2.5 rounded-lg bg-primary text-white font-label-bold shadow-md">核销自提码</button>
       </PopInput>
       <Popconfirm v-if="order.status === 3" title="确认送达" :message="`确认订单 ${order.orderNo} 已送达？`" type="info" confirm-text="确认" placement="top" @confirm="onComplete">
@@ -132,27 +148,29 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useAdminStore } from '@/stores/admin';
 import { adminOrderApi } from '@/api/modules/order';
 import type { AdminOrderVO } from '@/api/types/order';
 import { resolveImageUrl } from '@/utils/image';
 import PopInput from '@/components/PopInput.vue';
 import Popconfirm from '@/components/Popconfirm.vue';
 
+const admin = useAdminStore();
 const route = useRoute();
 const router = useRouter();
 const order = ref<AdminOrderVO | null>(null);
 const loadError = ref(false);
 
 const STATUS_MAP: Record<number, { label: string; cls: string }> = {
-  0: { label: '已取消', cls: 'bg-surface-variant text-on-surface-variant border-outline-variant' },
+  0: { label: '待付款', cls: 'bg-surface-variant text-on-surface-variant border-outline-variant' },
   1: { label: '待接单', cls: 'bg-tertiary-fixed text-on-tertiary-fixed-variant border-tertiary-container/20' },
   2: { label: '备货中', cls: 'bg-primary-fixed text-on-primary-fixed-variant border-primary/20' },
   3: { label: '配送中', cls: 'bg-secondary-fixed text-on-secondary-fixed-variant border-secondary/20' },
-  4: { label: '已送达', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  4: { label: '待自提', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
   5: { label: '已完成', cls: 'bg-surface-variant text-on-surface-variant border-outline-variant' },
-  6: { label: '退款中', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
-  7: { label: '已退款', cls: 'bg-purple-100 text-purple-700 border-purple-300' },
-  8: { label: '已拒单', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+  7: { label: '退款中', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
+  8: { label: '已退款', cls: 'bg-purple-100 text-purple-700 border-purple-300' },
+  6: { label: '已取消', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
 };
 
 function statusBadge(s: number) {
@@ -180,6 +198,20 @@ async function load() {
   } catch (e) {
     loadError.value = true;
     console.warn('加载订单详情失败', e);
+  }
+}
+
+const reviewing = ref(false);
+async function reviewRefund(approve: boolean, reason = '') {
+  const no = order.value?.refundNo;
+  if (!no || reviewing.value || (!approve && !reason.trim())) return;
+  reviewing.value = true;
+  try {
+    if (approve) await adminOrderApi.approveRefund(no);
+    else await adminOrderApi.rejectRefund(no, reason.trim());
+    await load();
+  } finally {
+    reviewing.value = false;
   }
 }
 
