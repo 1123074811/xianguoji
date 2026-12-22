@@ -15,6 +15,9 @@ import com.xianguoji.server.module.promo.mapper.GroupBuyActivityMapper;
 import com.xianguoji.server.module.promo.mapper.PromotionRuleMapper;
 import com.xianguoji.server.module.promo.mapper.UserCouponMapper;
 import com.xianguoji.server.module.promo.service.GroupBuyService;
+import com.xianguoji.server.module.promo.service.CouponPolicy;
+import com.xianguoji.server.common.exception.BizException;
+import com.xianguoji.server.common.result.ResultCode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -92,6 +95,9 @@ public class AdminPromoController {
     @PostMapping("/coupon")
     @AdminRequired
     public R<Void> addCoupon(@RequestBody Coupon dto) {
+        if (!CouponPolicy.validAmount(dto.getType(), dto.getAmount())) {
+            throw new BizException(ResultCode.PARAM_ERROR, "面额须为正数，折扣率须小于1，最多两位小数");
+        }
         couponMapper.insert(dto);
         if (dto.getStatus() != null && dto.getStatus() == 2) {
             notifyCouponEnded(dto);
@@ -104,6 +110,12 @@ public class AdminPromoController {
     @AdminRequired
     public R<Void> updateCoupon(@PathVariable Long id, @RequestBody Coupon dto) {
         Coupon old = couponMapper.selectById(id);
+        if (old == null) throw new BizException(ResultCode.NOT_FOUND);
+        if ((dto.getType() != null || dto.getAmount() != null) && !CouponPolicy.validAmount(
+                dto.getType() != null ? dto.getType() : old.getType(),
+                dto.getAmount() != null ? dto.getAmount() : old.getAmount())) {
+            throw new BizException(ResultCode.PARAM_ERROR, "面额须为正数，折扣率须小于1，最多两位小数");
+        }
         dto.setId(id);
         couponMapper.updateById(dto);
         if (dto.getStatus() != null && dto.getStatus() == 2 && (old == null || old.getStatus() == null || old.getStatus() != 2)) {

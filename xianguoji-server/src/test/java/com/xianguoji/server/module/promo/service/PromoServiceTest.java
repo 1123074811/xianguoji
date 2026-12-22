@@ -1,6 +1,7 @@
 package com.xianguoji.server.module.promo.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.xianguoji.server.AbstractServiceTest;
 import com.xianguoji.server.common.exception.BizException;
 import com.xianguoji.server.common.result.ResultCode;
@@ -53,6 +54,36 @@ class PromoServiceTest extends AbstractServiceTest {
 
     @InjectMocks
     private PromoServiceImpl promoService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void initializeScripts() {
+        promoService.init();
+    }
+
+    @Test void expiredFutureAndDepletedCouponsAreNotOffered() {
+        Coupon expired = createCoupon(1L, "expired", 1);
+        expired.setEndTime(LocalDateTime.now().minusDays(1));
+        Coupon future = createCoupon(2L, "future", 1);
+        future.setStartTime(LocalDateTime.now().plusDays(1));
+        Coupon depleted = createCoupon(3L, "empty", 1);
+        depleted.setReceivedCount(depleted.getTotal());
+        when(couponMapper.selectList(any())).thenReturn(List.of(expired, future, depleted));
+        assertTrue(promoService.getAvailableCoupons(null).isEmpty());
+        when(couponMapper.selectById(1L)).thenReturn(expired);
+        assertThrows(BizException.class, () -> promoService.receiveCoupon(1L, 1L));
+        verifyNoInteractions(stringRedisTemplate);
+    }
+
+    @Test void scopedCouponMatchesProductIdsAcrossNumericTypes() {
+        Coupon c = createCoupon(1L, "specific", 1);
+        c.setScope(2);
+        c.setScopeProductIds(List.of(23));
+        LocalDateTime now = LocalDateTime.now();
+        assertNull(CouponPolicy.unavailableReason(c, now, BigDecimal.valueOf(55), List.of(23L)));
+        assertNotNull(CouponPolicy.unavailableReason(c, now, BigDecimal.valueOf(55), null));
+        assertNotNull(CouponPolicy.unavailableReason(c, now, BigDecimal.valueOf(55), List.of(24L)));
+        assertEquals(BigDecimal.ONE, CouponPolicy.discount(c, BigDecimal.ONE));
+    }
 
     @Nested
     @DisplayName("getAvailableCoupons")
@@ -193,17 +224,18 @@ class PromoServiceTest extends AbstractServiceTest {
             coupon.setEndTime(LocalDateTime.now().plusDays(7));
             
             when(couponMapper.selectById(couponId)).thenReturn(coupon);
+            when(couponMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(coupon);
             when(stringRedisTemplate.execute(any(DefaultRedisScript.class), anyList(), anyString(), anyString()))
                     .thenReturn(1L);
             when(userCouponMapper.insert(any(UserCoupon.class))).thenReturn(1);
-            when(couponMapper.update(any(), any(LambdaQueryWrapper.class))).thenReturn(1);
+            when(couponMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
 
             // Act
             promoService.receiveCoupon(uid, couponId);
 
             // Assert
             verify(userCouponMapper).insert(any(UserCoupon.class));
-            verify(couponMapper).update(any(), any(LambdaQueryWrapper.class));
+            verify(couponMapper).update(any(), any(LambdaUpdateWrapper.class));
         }
 
         @Test
@@ -217,6 +249,7 @@ class PromoServiceTest extends AbstractServiceTest {
             coupon.setEndTime(LocalDateTime.now().plusDays(7));
             
             when(couponMapper.selectById(couponId)).thenReturn(coupon);
+            when(couponMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(coupon);
             when(stringRedisTemplate.execute(any(DefaultRedisScript.class), anyList(), anyString(), anyString()))
                     .thenReturn(1L);
             when(userCouponMapper.insert(any(UserCoupon.class))).thenThrow(new RuntimeException("DB Error"));

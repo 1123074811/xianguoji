@@ -12,6 +12,7 @@ import com.xianguoji.server.module.promo.mapper.CouponMapper;
 import com.xianguoji.server.module.promo.mapper.PromotionRuleMapper;
 import com.xianguoji.server.module.promo.mapper.UserCouponMapper;
 import com.xianguoji.server.module.promo.service.PromoService;
+import com.xianguoji.server.module.promo.service.CouponPolicy;
 import com.xianguoji.server.module.promo.vo.CouponVO;
 import com.xianguoji.server.module.promo.vo.UserCouponVO;
 import jakarta.annotation.PostConstruct;
@@ -21,6 +22,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -51,7 +54,8 @@ public class PromoServiceImpl implements PromoService {
     public List<CouponVO> getAvailableCoupons(Long uid) {
         List<Coupon> list = couponMapper.selectList(
                 new LambdaQueryWrapper<Coupon>().eq(Coupon::getStatus, 1));
-        return list.stream().map(c -> {
+        LocalDateTime now = LocalDateTime.now();
+        return list.stream().filter(c -> CouponPolicy.active(c, now) && !CouponPolicy.exhausted(c)).map(c -> {
             CouponVO vo = toCouponVO(c);
             if (uid != null) {
                 Long userReceived = userCouponMapper.selectCount(
@@ -68,10 +72,9 @@ public class PromoServiceImpl implements PromoService {
     @Transactional(rollbackFor = Exception.class)
     public void receiveCoupon(Long uid, Long couponId) {
         Coupon coupon = couponMapper.selectById(couponId);
-        if (coupon == null || coupon.getStatus() != 1) {
-            throw new BizException(ResultCode.COUPON_NOT_AVAILABLE, "优惠券不存在或已结束");
+        if (!CouponPolicy.active(coupon, LocalDateTime.now()) || CouponPolicy.exhausted(coupon)) {
+            throw new BizException(ResultCode.COUPON_NOT_AVAILABLE, "优惠券不可领取");
         }
-
         // Lua 原子校验：总量 + 每人限领
         String totalKey = "xgj:coupon:received:" + couponId;
         String userKey = "xgj:coupon:user:" + couponId + ":" + uid;
@@ -86,8 +89,28 @@ public class PromoServiceImpl implements PromoService {
             throw new BizException(ResultCode.COUPON_NOT_AVAILABLE, "每人限领" + coupon.getPerUserLimit() + "张");
         }
 
-        // Lua 已通过 → DB 写入。一旦异常，回滚 Redis 计数避免漏发
+        // 事务真正结束后再补偿，包括外层回滚与提交失败。
+        boolean synchronizedTx = TransactionSynchronizationManager.isSynchronizationActive();
+        if (synchronizedTx) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) rollbackCounters(totalKey, userKey);
+                }
+            });
+        }
         try {
+            // 锁定券模板和已领记录，Redis 丢失计数时仍遵守总量与每人限额。
+            coupon = couponMapper.selectOne(new LambdaQueryWrapper<Coupon>()
+                    .eq(Coupon::getId, couponId).last("FOR UPDATE"));
+            if (!CouponPolicy.active(coupon, LocalDateTime.now()) || CouponPolicy.exhausted(coupon)) {
+                throw new BizException(ResultCode.COUPON_NOT_AVAILABLE);
+            }
+            List<UserCoupon> received = userCouponMapper.selectList(new LambdaQueryWrapper<UserCoupon>()
+                    .select(UserCoupon::getId).eq(UserCoupon::getCouponId, couponId)
+                    .eq(UserCoupon::getUserId, uid).last("FOR UPDATE"));
+            if (received.size() >= coupon.getPerUserLimit()) {
+                throw new BizException(ResultCode.COUPON_NOT_AVAILABLE, "每人限领" + coupon.getPerUserLimit() + "张");
+            }
             UserCoupon uc = new UserCoupon();
             uc.setUserId(uid);
             uc.setCouponId(couponId);
@@ -105,14 +128,17 @@ public class PromoServiceImpl implements PromoService {
                     .eq(Coupon::getId, couponId)
                     .setSql("received_count = received_count + 1"));
         } catch (RuntimeException ex) {
-            // 回滚 Redis 计数
-            try {
-                stringRedisTemplate.opsForValue().decrement(totalKey);
-                stringRedisTemplate.opsForValue().decrement(userKey);
-            } catch (Exception ignore) {
-                log.error("回滚优惠券Redis计数失败 couponId={} uid={}", couponId, uid, ignore);
-            }
+            if (!synchronizedTx) rollbackCounters(totalKey, userKey);
             throw ex;
+        }
+    }
+
+    private void rollbackCounters(String totalKey, String userKey) {
+        try {
+            stringRedisTemplate.opsForValue().decrement(totalKey);
+            stringRedisTemplate.opsForValue().decrement(userKey);
+        } catch (RuntimeException ex) {
+            log.error("回滚优惠券 Redis 计数失败 key={}", totalKey, ex);
         }
     }
 
@@ -120,7 +146,13 @@ public class PromoServiceImpl implements PromoService {
     public List<UserCouponVO> getUserCoupons(Long uid, Integer status) {
         LambdaQueryWrapper<UserCoupon> wrapper = new LambdaQueryWrapper<UserCoupon>()
                 .eq(UserCoupon::getUserId, uid);
-        if (status != null) {
+        LocalDateTime now = LocalDateTime.now();
+        if (Integer.valueOf(0).equals(status)) {
+            wrapper.eq(UserCoupon::getStatus, 0).gt(UserCoupon::getExpireAt, now);
+        } else if (Integer.valueOf(2).equals(status)) {
+            wrapper.and(w -> w.eq(UserCoupon::getStatus, 2).or()
+                    .eq(UserCoupon::getStatus, 0).le(UserCoupon::getExpireAt, now));
+        } else if (status != null) {
             wrapper.eq(UserCoupon::getStatus, status);
         }
         wrapper.orderByDesc(UserCoupon::getReceivedAt);
@@ -130,7 +162,7 @@ public class PromoServiceImpl implements PromoService {
             return UserCouponVO.builder()
                     .id(uc.getId())
                     .couponId(uc.getCouponId())
-                    .status(uc.getStatus())
+                    .status(uc.getStatus() == 0 && uc.getExpireAt() != null && !uc.getExpireAt().isAfter(now) ? 2 : uc.getStatus())
                     .expireAt(uc.getExpireAt())
                     .coupon(coupon != null ? toCouponVO(coupon) : null)
                     .build();
@@ -139,31 +171,19 @@ public class PromoServiceImpl implements PromoService {
 
     @Override
     public List<UserCouponVO> getUsableCoupons(Long uid, UsableCouponQry qry) {
+        LocalDateTime now = LocalDateTime.now();
         List<UserCoupon> userCoupons = userCouponMapper.selectList(
                 new LambdaQueryWrapper<UserCoupon>()
                         .eq(UserCoupon::getUserId, uid)
                         .eq(UserCoupon::getStatus, 0)
-                        .ge(UserCoupon::getExpireAt, LocalDateTime.now()));
+                        .gt(UserCoupon::getExpireAt, now));
 
         List<UserCouponVO> result = new ArrayList<>();
         for (UserCoupon uc : userCoupons) {
             Coupon coupon = couponMapper.selectById(uc.getCouponId());
             if (coupon == null) continue;
 
-            String reason = null;
-            // 检查门槛
-            if (qry.getTotalAmount().compareTo(coupon.getMinAmount()) < 0) {
-                reason = "未满" + coupon.getMinAmount() + "元";
-            }
-            // 检查适用范围
-            if (coupon.getScope() == 2 && qry.getProductIds() != null) {
-                if (coupon.getScopeProductIds() == null || coupon.getScopeProductIds().isEmpty()) {
-                    reason = "该商品不可用此券";
-                } else {
-                    boolean match = qry.getProductIds().stream().anyMatch(coupon.getScopeProductIds()::contains);
-                    if (!match) reason = "该商品不在适用范围";
-                }
-            }
+            String reason = CouponPolicy.unavailableReason(coupon, now, qry.getTotalAmount(), qry.getProductIds());
 
             result.add(UserCouponVO.builder()
                     .id(uc.getId())
