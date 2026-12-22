@@ -3,11 +3,14 @@ export interface CouponVO {
   name: string;
   type: number;
   amount: string;
-  threshold: string;
-  startTime: string;
-  endTime: string;
+  minAmount: string;
+  validType: number;
+  validDays?: number;
+  startTime?: string;
+  endTime?: string;
   status: number;
-  remaining: number;
+  total: number;
+  receivedCount: number;
   perUserLimit: number;
   userReceivedCount: number;
 }

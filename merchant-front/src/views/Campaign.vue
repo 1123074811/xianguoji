@@ -565,7 +565,7 @@ const getDiscountDisplay = (coupon: AdminCouponVO) => {
   if (coupon.type === 1) {
     return `¥${coupon.amount}`
   } else {
-    return `${coupon.amount}折`
+    return `${Number((Number(coupon.amount) * 10).toFixed(1))}折`
   }
 }
 

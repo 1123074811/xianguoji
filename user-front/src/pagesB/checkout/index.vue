@@ -106,7 +106,7 @@
             <text class="label">优惠券</text>
           </view>
           <view class="right">
-            <text class="coupon-avail">{{ usableCoupons.length }} 张可用</text>
+            <text class="coupon-avail">{{ usableCoupons.filter(c => !c.unavailableReason).length }} 张可用</text>
             <text v-if="preview?.couponAmount && Number(preview.couponAmount) > 0" class="coupon-discount">-¥{{ preview.couponAmount }}</text>
             <svg-icon name="chevron-right" :size="28" color="#BDBDBD" />
           </view>
@@ -186,12 +186,11 @@
             @tap="!c.unavailableReason && selectCoupon(c.id)"
           >
             <view class="coupon-left">
-              <text class="coupon-symbol">¥</text>
-              <text class="coupon-amount">{{ c.coupon?.amount || '0' }}</text>
+              <text class="coupon-amount">{{ couponLabel(c.coupon) }}</text>
             </view>
             <view class="coupon-right">
               <text class="coupon-name">{{ c.coupon?.name || '优惠券' }}</text>
-              <text class="coupon-condition">{{ Number(c.coupon?.threshold || 0) > 0 ? `满${c.coupon.threshold}元可用` : '无门槛' }}</text>
+              <text class="coupon-condition">{{ couponCondition(c.coupon) }}</text>
               <text v-if="c.unavailableReason" class="coupon-reason">{{ c.unavailableReason }}</text>
               <view v-if="selectedCouponId === c.id" class="check-mark">
                 <svg-icon name="check" :size="28" color="#2E7D32" />
@@ -230,6 +229,7 @@ import { userApi } from '@/api/modules/user';
 import { resolveImageUrl } from '@/utils/image';
 import SvgIcon from '@/components/svg-icon.vue';
 import type { OrderPreviewVO } from '@/api/types/order';
+import { couponLabel, couponCondition } from '@/utils/coupon';
 import type { UserCouponVO, GroupBuyActivityVO, GroupBuyInstanceVO } from '@/api/types/promo';
 
 const appStore = useAppStore();
@@ -341,7 +341,7 @@ async function loadPreview() {
       try {
         usableCoupons.value = await promoApi.usableCoupons({
           totalAmount: data.goodsAmount,
-          productIds: data.items.map(i => i.skuId),
+          productIds: data.items.map(i => i.productId),
         });
       } catch {
         usableCoupons.value = [];

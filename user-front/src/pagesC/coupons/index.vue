@@ -10,7 +10,6 @@
       <view class="coupon-card" v-for="coupon in filteredCoupons" :key="coupon.id" :class="{ 'is-disabled': currentTab === 2 }">
         <view class="coupon-left">
           <view class="amount-box">
-            <text class="currency">¥</text>
             <text class="amount">{{ coupon.amount }}</text>
           </view>
           <text class="condition">{{ coupon.condition }}</text>
@@ -42,6 +41,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import { promoApi } from '@/api/modules/promo';
+import { couponLabel, couponCondition, couponValidity } from '@/utils/coupon';
 import type { CouponVO, UserCouponVO } from '@/api/types/promo';
 
 type CouponItem = {
@@ -90,7 +90,7 @@ async function receiveCoupon(coupon: CouponItem) {
   try {
     await promoApi.claimCoupon(coupon.couponId || coupon.id);
     uni.showToast({ title: '领取成功', icon: 'success' });
-    coupon.claimed = true;
+    await loadCoupons();
   } catch (e) {
     console.warn('领取优惠券失败', e);
   }
@@ -100,10 +100,10 @@ function mapCoupon(coupon: CouponVO): CouponItem {
   return {
     id: coupon.id,
     couponId: coupon.id,
-    amount: coupon.amount,
-    condition: buildCondition(coupon.threshold),
+    amount: couponLabel(coupon),
+    condition: couponCondition(coupon),
     title: coupon.name,
-    time: buildTime(coupon.startTime, coupon.endTime),
+    time: couponValidity(coupon),
     status: 0,
     claimed: (coupon.userReceivedCount || 0) >= (coupon.perUserLimit || 1),
   };
@@ -114,22 +114,12 @@ function mapUserCoupon(coupon: UserCouponVO): CouponItem {
   return {
     id: coupon.id,
     couponId: coupon.couponId,
-    amount: c?.amount || '0',
-    condition: buildCondition(c?.threshold || '0'),
+    amount: couponLabel(c),
+    condition: couponCondition(c),
     title: c?.name || '',
-    time: c?.endTime ? buildTime(c.startTime, c.endTime) : buildTime(undefined, coupon.expireAt),
+    time: coupon.expireAt ? '有效期至' + coupon.expireAt.slice(0, 10) : '',
     status: currentTab.value,
   };
-}
-
-function buildCondition(threshold: string) {
-  return Number(threshold) > 0 ? `满${threshold}元可用` : '无门槛';
-}
-
-function buildTime(startTime?: string, endTime?: string) {
-  if (startTime && endTime) return `${startTime.slice(0, 10)} 至 ${endTime.slice(0, 10)}`;
-  if (endTime) return `有效期至 ${endTime.slice(0, 10)}`;
-  return '长期有效';
 }
 
 function useCoupon() {

@@ -92,7 +92,7 @@
                   :placeholder="form.type === 1 ? '0.00' : '0.0'"
                   class="w-full px-4 py-2.5 border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors"
                   :class="{ 'border-error': errors.amount, 'pl-8': form.type === 1 }"
-                  step="0.01"
+                  :step="form.type === 2 ? 0.1 : 0.01"
                 />
                 <span v-if="form.type === 2" class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500">折</span>
               </div>
@@ -292,7 +292,7 @@ const validateForm = (): boolean => {
     errors.name = '优惠券名称不能超过50个字符'
   }
 
-  if (!form.amount) {
+  if (!form.amount || !Number.isFinite(Number(form.amount))) {
     errors.amount = '请输入优惠金额'
   } else if (form.type === 1 && parseFloat(form.amount) <= 0) {
     errors.amount = '减免金额必须大于0'
@@ -300,7 +300,11 @@ const validateForm = (): boolean => {
     errors.amount = '折扣力度必须在0-10之间'
   }
 
-  if (!form.minAmount) {
+  if (form.type === 2 && !Number.isInteger(Number(form.amount) * 10)) {
+    errors.amount = '折扣力度最多保留一位小数'
+  }
+
+  if (form.minAmount === '' || !Number.isFinite(Number(form.minAmount))) {
     errors.minAmount = '请输入使用门槛'
   } else if (parseFloat(form.minAmount) < 0) {
     errors.minAmount = '使用门槛不能为负数'
@@ -331,7 +335,10 @@ const handleSubmit = async () => {
 
   isSubmitting.value = true
   try {
-    await adminPromoApi.createCoupon(form)
+    await adminPromoApi.createCoupon({
+      ...form,
+      amount: form.type === 2 ? (Number(form.amount) / 10).toFixed(2) : form.amount,
+    })
     toast.success('优惠券创建成功')
     router.push('/campaign')
   } catch (error: any) {

@@ -64,9 +64,9 @@
             :style="{ backgroundColor: couponBgColors[idx % couponBgColors.length] }"
           >
             <view class="coupon-info">
-              <text class="coupon-amount" :style="{ color: couponTextColors[idx % couponTextColors.length] }">¥{{ formatAmount(coupon.amount) }}</text>
+              <text class="coupon-amount" :style="{ color: couponTextColors[idx % couponTextColors.length] }">{{ couponLabel(coupon) }}</text>
               <text class="coupon-name" :style="{ color: couponTextColors[idx % couponTextColors.length] }">{{ coupon.name }}</text>
-              <text class="coupon-expire" :style="{ color: couponTextColors[idx % couponTextColors.length] }">{{ formatExpire(coupon.endTime) }}前</text>
+              <text class="coupon-expire" :style="{ color: couponTextColors[idx % couponTextColors.length] }">{{ couponValidity(coupon) }}</text>
             </view>
             <view class="coupon-action">
               <text v-if="isCouponClaimed(coupon)" class="coupon-btn claimed" :style="{ color: couponTextColors[idx % couponTextColors.length] }">已领取</text>
@@ -140,6 +140,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue';
+import { couponLabel, couponValidity } from '@/utils/coupon';
 import { onShow } from '@dcloudio/uni-app';
 import GoodsCard from '@/components/goods-card.vue';
 import SvgIcon from '@/components/svg-icon.vue';
@@ -227,19 +228,7 @@ function formatAmount(value: string | number) {
   return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, '');
 }
 
-function formatExpire(endTime: string) {
-  if (!endTime) return '';
-  const d = new Date(endTime.replace(' ', 'T'));
-  if (isNaN(d.getTime())) return endTime.slice(0, 10);
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${m}.${day}`;
-}
-
-const claimedCouponIds = ref(new Set<number>());
-
 function isCouponClaimed(coupon: CouponVO) {
-  if (claimedCouponIds.value.has(coupon.id)) return true;
   return (coupon.userReceivedCount || 0) >= (coupon.perUserLimit || 1);
 }
 
@@ -250,8 +239,7 @@ const sortedCoupons = computed(() =>
 async function claimCoupon(coupon: CouponVO) {
   try {
     await promoApi.claimCoupon(coupon.id);
-    uni.showToast({ title: `已领取 ¥${coupon.amount} 优惠券`, icon: 'success' });
-    claimedCouponIds.value.add(coupon.id);
+    uni.showToast({ title: `已领取 ${couponLabel(coupon)} 优惠券`, icon: 'success' });
     coupon.userReceivedCount = (coupon.userReceivedCount || 0) + 1;
   } catch (e) {
     console.warn('领券失败', e);
