@@ -39,6 +39,7 @@ import com.xianguoji.server.module.promo.mapper.PromotionRuleMapper;
 import com.xianguoji.server.module.promo.mapper.UserCouponMapper;
 import com.xianguoji.server.module.promo.service.GroupBuyService;
 import com.xianguoji.server.module.promo.service.PromoService;
+import com.xianguoji.server.module.promo.service.CouponPolicy;
 import com.xianguoji.server.common.event.OrderCreatedEvent;
 import com.xianguoji.server.common.event.OrderPaidEvent;
 import com.xianguoji.server.common.event.OrderCancelledEvent;
@@ -95,6 +96,9 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public OrderPreviewVO preview(Long uid, OrderPreviewDto dto) {
         checkShopOpen();
+        if (!Integer.valueOf(1).equals(dto.getDeliveryType()) && !Integer.valueOf(2).equals(dto.getDeliveryType())) {
+            throw new BizException(ResultCode.PARAM_ERROR, "配送方式不正确");
+        }
         List<CartItem> cartItems = getSelectedCartItems(uid, dto.getCartItemIds());
         if (cartItems.isEmpty()) throw new BizException(ResultCode.BIZ_ERROR, "购物车为空");
 
@@ -103,10 +107,14 @@ public class OrderServiceImpl implements OrderService {
         for (CartItem ci : cartItems) {
             ProductSku sku = skuMapper.selectById(ci.getSkuId());
             Product product = productMapper.selectById(ci.getProductId());
-            if (sku == null || product == null || product.getStatus() != 1) continue;
+            if (sku == null || product == null || product.getStatus() != 1
+                    || !Integer.valueOf(1).equals(sku.getStatus()) || !product.getId().equals(sku.getProductId())) {
+                throw new BizException(ResultCode.PRODUCT_OFF_SHELF);
+            }
             BigDecimal subtotal = sku.getPrice().multiply(BigDecimal.valueOf(ci.getQuantity()));
             goodsAmount = goodsAmount.add(subtotal);
             itemPreviews.add(OrderPreviewVO.OrderItemPreview.builder()
+                    .productId(product.getId())
                     .skuId(sku.getId())
                     .productName(product.getName())
                     .specName(sku.getSpecName())
@@ -118,8 +126,8 @@ public class OrderServiceImpl implements OrderService {
                     .build());
         }
 
-        BigDecimal discountAmount = promoService.calculateDiscount(goodsAmount);
-        BigDecimal couponAmount = couponAmount(uid, dto.getUserCouponId(), goodsAmount,
+        BigDecimal discountAmount = promoService.calculateDiscount(goodsAmount).min(goodsAmount);
+        BigDecimal couponAmount = couponAmount(uid, dto.getUserCouponId(), goodsAmount, discountAmount,
                 cartItems.stream().map(CartItem::getProductId).toList());
         BigDecimal deliveryFee = BigDecimal.ZERO;
         if (dto.getDeliveryType() == 1) {
@@ -145,7 +153,7 @@ public class OrderServiceImpl implements OrderService {
         if (dto.getDeliveryType() == 1) {
             UserAddress addr = null;
             if (dto.getAddressId() != null) {
-                addr = addressMapper.selectById(dto.getAddressId());
+                addr = ownedAddress(uid, dto.getAddressId());
             }
             // Auto-load default address if no addressId provided
             if (addr == null) {
@@ -165,8 +173,8 @@ public class OrderServiceImpl implements OrderService {
                     .fullAddress(addr.getProvince() + addr.getCity() + addr.getDistrict() + addr.getDetail()).build();
         }
         if (dto.getDeliveryType() == 2 && dto.getPickupPointId() != null) {
-            PickupPoint pp = pickupPointMapper.selectById(dto.getPickupPointId());
-            if (pp != null) pickupVO = OrderPreviewVO.PickupPointVO.builder()
+            PickupPoint pp = activePickupPoint(dto.getPickupPointId());
+            pickupVO = OrderPreviewVO.PickupPointVO.builder()
                     .id(pp.getId()).name(pp.getName()).address(pp.getAddress()).build();
         }
 
@@ -188,6 +196,9 @@ public class OrderServiceImpl implements OrderService {
     @com.xianguoji.server.common.annotation.Idempotent(key = "order:submit", ttl = 5, message = "请勿重复提交订单")
     public String submit(Long uid, OrderSubmitDto dto) {
         checkShopOpen();
+        if (!Integer.valueOf(1).equals(dto.getDeliveryType()) && !Integer.valueOf(2).equals(dto.getDeliveryType())) {
+            throw new BizException(ResultCode.PARAM_ERROR, "配送方式不正确");
+        }
         // Validate: delivery requires address, pickup requires pickup point
         if (dto.getDeliveryType() == 1 && dto.getAddressId() == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "请选择收货地址");
@@ -195,6 +206,8 @@ public class OrderServiceImpl implements OrderService {
         if (dto.getDeliveryType() == 2 && dto.getPickupPointId() == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "请选择自提点");
         }
+        UserAddress addr = dto.getDeliveryType() == 1 ? ownedAddress(uid, dto.getAddressId()) : null;
+        if (dto.getDeliveryType() == 2) activePickupPoint(dto.getPickupPointId());
         List<CartItem> cartItems = getSelectedCartItems(uid, dto.getCartItemIds(), true);
         if (cartItems.isEmpty()) throw new BizException(ResultCode.BIZ_ERROR, "购物车为空");
 
@@ -204,7 +217,8 @@ public class OrderServiceImpl implements OrderService {
         for (CartItem ci : cartItems) {
             ProductSku sku = skuMapper.selectById(ci.getSkuId());
             Product product = productMapper.selectById(ci.getProductId());
-            if (sku == null || product == null || product.getStatus() != 1) {
+            if (sku == null || product == null || product.getStatus() != 1
+                    || !Integer.valueOf(1).equals(sku.getStatus()) || !product.getId().equals(sku.getProductId())) {
                 throw new BizException(ResultCode.PRODUCT_OFF_SHELF, product != null ? product.getName() + "已下架" : "商品不存在");
             }
             if (!stockRedisHelper.reserve(ci.getSkuId(), ci.getQuantity())) {
@@ -237,8 +251,8 @@ public class OrderServiceImpl implements OrderService {
         }
 
         // 2. 计算金额
-        BigDecimal discountAmount = promoService.calculateDiscount(goodsAmount);
-        BigDecimal couponAmount = couponAmount(uid, dto.getUserCouponId(), goodsAmount,
+        BigDecimal discountAmount = promoService.calculateDiscount(goodsAmount).min(goodsAmount);
+        BigDecimal couponAmount = couponAmount(uid, dto.getUserCouponId(), goodsAmount, discountAmount,
                 cartItems.stream().map(CartItem::getProductId).toList());
         BigDecimal deliveryFee = BigDecimal.ZERO;
         if (dto.getDeliveryType() == 1) {
@@ -265,14 +279,11 @@ public class OrderServiceImpl implements OrderService {
         order.setPayMethod(dto.getPayMethod());
         order.setUserRemark(dto.getUserRemark());
 
-        if (dto.getDeliveryType() == 1 && dto.getAddressId() != null) {
-            UserAddress addr = addressMapper.selectById(dto.getAddressId());
-            if (addr != null) {
-                order.setAddressId(addr.getId());
-                order.setConsignee(addr.getConsignee());
-                order.setConsigneePhone(addr.getPhone());
-                order.setConsigneeAddress(addr.getProvince() + addr.getCity() + addr.getDistrict() + addr.getDetail());
-            }
+        if (addr != null) {
+            order.setAddressId(addr.getId());
+            order.setConsignee(addr.getConsignee());
+            order.setConsigneePhone(addr.getPhone());
+            order.setConsigneeAddress(addr.getProvince() + addr.getCity() + addr.getDistrict() + addr.getDetail());
         }
         if (dto.getDeliveryType() == 2) {
             order.setPickupPointId(dto.getPickupPointId());
@@ -769,7 +780,8 @@ public class OrderServiceImpl implements OrderService {
         }
     }
 
-    private BigDecimal couponAmount(Long uid, Long userCouponId, BigDecimal goodsAmount, List<Long> productIds) {
+    private BigDecimal couponAmount(Long uid, Long userCouponId, BigDecimal goodsAmount,
+                                    BigDecimal discountAmount, List<Long> productIds) {
         if (userCouponId == null) return BigDecimal.ZERO;
         UserCoupon uc = userCouponMapper.selectById(userCouponId);
         LocalDateTime now = LocalDateTime.now();
@@ -778,17 +790,25 @@ public class OrderServiceImpl implements OrderService {
             throw new BizException(ResultCode.COUPON_NOT_AVAILABLE);
         }
         Coupon coupon = couponMapper.selectById(uc.getCouponId());
-        if (coupon == null || !Integer.valueOf(1).equals(coupon.getStatus())
-                || goodsAmount.compareTo(coupon.getMinAmount()) < 0
-                || (coupon.getStartTime() != null && coupon.getStartTime().isAfter(now))
-                || (coupon.getEndTime() != null && !coupon.getEndTime().isAfter(now))) {
-            throw new BizException(ResultCode.COUPON_NOT_AVAILABLE);
+        String reason = CouponPolicy.unavailableReason(coupon, now, goodsAmount, productIds);
+        if (reason != null) throw new BizException(ResultCode.COUPON_NOT_AVAILABLE, reason);
+        return CouponPolicy.discount(coupon, goodsAmount.subtract(discountAmount));
+    }
+
+    private UserAddress ownedAddress(Long uid, Long addressId) {
+        UserAddress address = addressMapper.selectById(addressId);
+        if (address == null || !uid.equals(address.getUserId())) {
+            throw new BizException(ResultCode.NOT_FOUND, "收货地址不存在");
         }
-        if (Integer.valueOf(2).equals(coupon.getScope()) && (coupon.getScopeProductIds() == null
-                || coupon.getScopeProductIds().stream().noneMatch(id -> productIds.contains(id.longValue())))) {
-            throw new BizException(ResultCode.COUPON_NOT_AVAILABLE);
+        return address;
+    }
+
+    private PickupPoint activePickupPoint(Long id) {
+        PickupPoint point = pickupPointMapper.selectById(id);
+        if (point == null || !Integer.valueOf(1).equals(point.getStatus())) {
+            throw new BizException(ResultCode.BIZ_ERROR, "自提点不可用");
         }
-        return coupon.getAmount();
+        return point;
     }
 
     private void afterCommit(Runnable action) {

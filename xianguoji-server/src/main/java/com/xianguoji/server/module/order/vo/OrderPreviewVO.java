@@ -29,6 +29,7 @@ public class OrderPreviewVO {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class OrderItemPreview {
+        private Long productId;
         private Long skuId;
         private String productName;
         private String specName;

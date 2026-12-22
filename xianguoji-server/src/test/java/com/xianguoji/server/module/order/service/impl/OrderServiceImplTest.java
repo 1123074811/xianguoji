@@ -11,6 +11,7 @@ import com.xianguoji.server.common.exception.BizException;
 import com.xianguoji.server.common.util.StockRedisHelper;
 import com.xianguoji.server.common.websocket.WsNotificationService;
 import com.xianguoji.server.module.order.dto.OrderSubmitDto;
+import com.xianguoji.server.module.order.dto.OrderPreviewDto;
 import com.xianguoji.server.module.order.dto.RefundApplyDto;
 import com.xianguoji.server.module.order.service.OrderService;
 import com.xianguoji.server.module.promo.service.GroupBuyService;
@@ -123,8 +124,46 @@ class OrderServiceImplTest {
         jdbc.update("INSERT INTO product(id,name,status,total_stock,sales) VALUES(1,'苹果',1,10,0)");
         jdbc.update("INSERT INTO product_sku(id,product_id,price,original_price,stock,sales,status) VALUES(1,1,10,12,10,0,1)");
         jdbc.update("INSERT INTO cart_item(id,user_id,product_id,sku_id,quantity,selected) VALUES(1,1,1,1,2,1)");
-        jdbc.update("INSERT INTO coupon(id,status,amount,min_amount,scope) VALUES(1,1,3,10,1)");
+        jdbc.update("INSERT INTO pickup_point(id,status) VALUES(1,1)");
+        jdbc.update("INSERT INTO coupon(id,status,amount,min_amount,scope,type,valid_type,end_time) VALUES(1,1,3,10,1,1,1,?)", LocalDateTime.now().plusDays(1));
         jdbc.update("INSERT INTO user_coupon(id,user_id,coupon_id,status,expire_at) VALUES(1,1,1,0,?)", LocalDateTime.now().plusDays(1));
+    }
+
+    @Test void previewAndSubmitApplyRateToRemainingAmount() {
+        jdbc.update("UPDATE coupon SET type=2,amount=0.85,scope=2,scope_product_ids='[1]'");
+        when(promo.calculateDiscount(any())).thenReturn(new BigDecimal("3.00"));
+        OrderPreviewDto preview = new OrderPreviewDto();
+        preview.setDeliveryType(2);
+        preview.setUserCouponId(1L);
+        var quote = orders.preview(1L, preview);
+        assertEquals(1L, quote.getItems().get(0).getProductId());
+        assertEquals(new BigDecimal("2.55"), quote.getCouponAmount());
+        assertEquals(new BigDecimal("14.45"), quote.getPayAmount());
+        orders.submit(1L, submitDto());
+        assertEquals(quote.getPayAmount(), jdbc.queryForObject("SELECT pay_amount FROM `order`", BigDecimal.class));
+    }
+
+    @Test void foreignAddressRejectedBeforeReservation() {
+        jdbc.update("INSERT INTO user_address(id,user_id) VALUES(1,2)");
+        OrderPreviewDto preview = new OrderPreviewDto();
+        preview.setDeliveryType(1);
+        preview.setAddressId(1L);
+        assertThrows(BizException.class, () -> orders.preview(1L, preview));
+        OrderSubmitDto submit = submitDto();
+        submit.setDeliveryType(1);
+        submit.setAddressId(1L);
+        assertThrows(BizException.class, () -> orders.submit(1L, submit));
+        assertEquals(10, redisStock.get());
+        assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
+    }
+
+    @Test void inactivePickupPointOrSkuPreventsSubmit() {
+        jdbc.update("UPDATE pickup_point SET status=0");
+        assertThrows(BizException.class, () -> orders.submit(1L, submitDto()));
+        jdbc.update("UPDATE pickup_point SET status=1");
+        jdbc.update("UPDATE product_sku SET status=0");
+        assertThrows(BizException.class, () -> orders.submit(1L, submitDto()));
+        assertEquals(10, redisStock.get());
     }
 
     private OrderSubmitDto submitDto() {

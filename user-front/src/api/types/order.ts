@@ -12,6 +12,7 @@ export interface OrderPreviewVO {
   pickupPoint: PreviewPickupPointVO | null;
 }
 export interface OrderPreviewItemVO {
+  productId: number;
   skuId: number;
   productName: string;
   specName: string;
