@@ -13,7 +13,7 @@ public class SmsUtil {
 
     public void send(String phone, String code) {
         if ("mock".equals(provider)) {
-            log.info("[SMS Mock] phone={}, code={}", phone, code);
+            log.info("[SMS Mock] 已生成测试验证码");
         } else {
             throw new UnsupportedOperationException("TODO: 集成阿里云短信 SDK");
         }

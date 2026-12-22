@@ -1,6 +1,5 @@
 package com.xianguoji.server.common.config;
 
-import cn.hutool.core.util.RandomUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.xianguoji.server.module.staff.entity.Staff;
 import com.xianguoji.server.module.staff.mapper.StaffMapper;
@@ -18,7 +17,7 @@ import java.util.List;
  * 初始管理员账号初始化。
  *
  * <p>仅在 admin 账号不存在时创建，<b>绝不修改已有账号的密码</b>。
- * 初始密码优先取配置 {@code ADMIN_INIT_PASSWORD}，未配置时随机生成并只打印一次。
+ * 只在显式配置 {@code ADMIN_INIT_PASSWORD} 时初始化。
  * 生产环境通过 {@code xianguoji.init-admin.enabled=false} 关闭该行为。
  */
 @Slf4j
@@ -28,8 +27,6 @@ import java.util.List;
 public class DataInitializer implements CommandLineRunner {
 
     private static final String ADMIN_USERNAME = "admin";
-    private static final String RANDOM_PWD_CHARS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
     private final StaffMapper staffMapper;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
 
@@ -49,12 +46,14 @@ public class DataInitializer implements CommandLineRunner {
             return;
         }
 
-        boolean fromConfig = configuredPassword != null && !configuredPassword.isBlank();
-        String rawPassword = fromConfig ? configuredPassword : RandomUtil.randomString(RANDOM_PWD_CHARS, 12);
+        if (configuredPassword == null || configuredPassword.isBlank()) {
+            log.info("未配置 ADMIN_INIT_PASSWORD，跳过管理员初始化");
+            return;
+        }
 
         Staff admin = new Staff();
         admin.setUsername(ADMIN_USERNAME);
-        admin.setPasswordHash(passwordEncoder.encode(rawPassword));
+        admin.setPasswordHash(passwordEncoder.encode(configuredPassword));
         admin.setName("超级管理员");
         admin.setPhone("13800000000");
         admin.setRole("owner");
@@ -62,14 +61,6 @@ public class DataInitializer implements CommandLineRunner {
         admin.setStatus(1);
         staffMapper.insert(admin);
 
-        log.info("============================================");
-        log.info("  已自动创建初始管理员账号，用户名: {}", ADMIN_USERNAME);
-        if (fromConfig) {
-            log.info("  初始密码取自环境变量 ADMIN_INIT_PASSWORD（不在日志中打印）");
-        } else {
-            log.warn("  初始密码（随机生成，仅打印一次）: {}", rawPassword);
-        }
-        log.info("  请登录后立即修改密码");
-        log.info("============================================");
+        log.info("已创建初始管理员账号，请在首次登录后修改密码");
     }
 }

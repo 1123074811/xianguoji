@@ -64,7 +64,7 @@
     </logger>
 
     <springProfile name="dev">
-        <logger name="com.xianguoji" level="DEBUG"/>
+        <logger name="com.xianguoji" level="INFO"/>
     </springProfile>
 
     <springProfile name="prod">
