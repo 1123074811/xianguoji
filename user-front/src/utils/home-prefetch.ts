@@ -48,6 +48,7 @@ export async function prefetchHomeData() {
 export function readHomePrefetchData() {
   try {
     const data = uni.getStorageSync(HOME_PREFETCH_KEY) as HomePrefetchData | '';
+    if (data) uni.removeStorageSync(HOME_PREFETCH_KEY);
     if (!data || Date.now() - data.cachedAt > HOME_PREFETCH_TTL) return null;
     return data;
   } catch (e) {

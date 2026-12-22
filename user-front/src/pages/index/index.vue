@@ -161,6 +161,7 @@ onShow(() => {
   const prefetched = readHomePrefetchData();
   if (prefetched) {
     applyHomePrefetchData(prefetched);
+    return;
   } else {
     appStore.loadShopInfo();
   }

@@ -37,6 +37,10 @@ onLaunch(() => {
   import('@/utils/verify').then(({ checkUpdate }) => checkUpdate());
 });
 onShow(() => {
+  // #ifdef H5
+  // 五个主页面均已渲染自定义导航栏。
+  uni.hideTabBar({ animation: false });
+  // #endif
   console.log("App Show");
 });
 onHide(() => {
