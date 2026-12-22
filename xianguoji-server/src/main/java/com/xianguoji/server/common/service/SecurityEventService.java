@@ -76,6 +76,7 @@ public class SecurityEventService {
     public void banIp(String ip, String reason, Duration duration) {
         redis.opsForValue().set(BAN_PREFIX + ip, reason, duration);
         log.warn("[SEC] ip={} BANNED reason={} duration={}", ip, reason, duration);
+        log("IP_BANNED", ip, reason);
     }
 
     /**
@@ -94,9 +95,6 @@ public class SecurityEventService {
 
     // ==================== 安全事件日志 ====================
 
-    /**
-     * 记录安全事件到 Redis Stream
-     */
     /**
      * 记录安全事件。
      * Redis Stream 可用时写入 xgj:sec:events 供告警消费者处理；
