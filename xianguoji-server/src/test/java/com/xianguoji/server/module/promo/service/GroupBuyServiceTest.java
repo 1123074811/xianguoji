@@ -204,6 +204,9 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             GroupBuyLaunchDto dto = new GroupBuyLaunchDto();
             dto.setActivityId(1L);
             dto.setAddressId(1L);
+            var address = new com.xianguoji.server.module.user.entity.UserAddress();
+            address.setUserId(uid);
+            when(addressMapper.selectById(1L)).thenReturn(address);
             dto.setPayMethod("wechat");
             
             GroupBuyActivity activity = createGroupBuyActivity(1L, 1L, 1L, 2, new BigDecimal("9.90"));
@@ -289,6 +292,9 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             Long instanceId = 1L;
             GroupBuyJoinDto dto = new GroupBuyJoinDto();
             dto.setAddressId(1L);
+            var address = new com.xianguoji.server.module.user.entity.UserAddress();
+            address.setUserId(uid);
+            when(addressMapper.selectById(1L)).thenReturn(address);
             dto.setPayMethod("wechat");
             
             GroupBuyInstance instance = createGroupBuyInstance(1L, 1L, 1L, 2, 1);

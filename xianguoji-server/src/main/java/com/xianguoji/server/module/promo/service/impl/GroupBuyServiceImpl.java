@@ -560,12 +560,13 @@ public class GroupBuyServiceImpl implements GroupBuyService {
             order.setPickupCode(PickupCodeUtil.gen());
         } else if (addressId != null) {
             UserAddress addr = addressMapper.selectById(addressId);
-            if (addr != null) {
-                order.setAddressId(addr.getId());
-                order.setConsignee(addr.getConsignee());
-                order.setConsigneePhone(addr.getPhone());
-                order.setConsigneeAddress(addr.getProvince() + addr.getCity() + addr.getDistrict() + addr.getDetail());
+            if (addr == null || !uid.equals(addr.getUserId())) {
+                throw new BizException(ResultCode.NOT_FOUND, "收货地址不存在");
             }
+            order.setAddressId(addr.getId());
+            order.setConsignee(addr.getConsignee());
+            order.setConsigneePhone(addr.getPhone());
+            order.setConsigneeAddress(addr.getProvince() + addr.getCity() + addr.getDistrict() + addr.getDetail());
         }
 
         orderMapper.insert(order);

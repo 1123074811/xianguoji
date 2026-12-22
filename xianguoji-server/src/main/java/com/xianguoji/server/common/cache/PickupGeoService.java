@@ -2,6 +2,8 @@ package com.xianguoji.server.common.cache;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.xianguoji.server.common.redis.RedisCapability;
+import com.xianguoji.server.common.exception.BizException;
+import com.xianguoji.server.common.result.ResultCode;
 import com.xianguoji.server.module.shop.entity.PickupPoint;
 import com.xianguoji.server.module.shop.mapper.PickupPointMapper;
 import com.xianguoji.server.module.shop.vo.PickupPointVO;
@@ -76,6 +78,10 @@ public class PickupGeoService {
      * @return 按距离升序排列的自提点
      */
     public List<PickupPointVO> sortByDistance(double lng, double lat, double radiusKm) {
+        if (!Double.isFinite(lng) || !Double.isFinite(lat) || !Double.isFinite(radiusKm)
+                || Math.abs(lng) > 180 || Math.abs(lat) > 90 || radiusKm <= 0) {
+            throw new BizException(ResultCode.PARAM_ERROR, "经纬度或搜索半径无效");
+        }
         if (!redisCapability.isGeoSupported()) {
             return sortByDistanceInMemory(lng, lat, radiusKm);
         }
@@ -109,7 +115,7 @@ public class PickupGeoService {
                 double distanceKm = r.getDistance().getValue();
                 Long id = Long.valueOf(idStr);
                 PickupPoint p = pickupPointMapper.selectById(id);
-                if (p != null) {
+                if (p != null && Integer.valueOf(1).equals(p.getStatus())) {
                     list.add(toVo(p, distanceKm));
                 }
             }
@@ -126,7 +132,8 @@ public class PickupGeoService {
                 new LambdaQueryWrapper<PickupPoint>().eq(PickupPoint::getStatus, 1));
         List<PickupPointVO> list = new ArrayList<>();
         for (PickupPoint p : points) {
-            if (p.getLongitude() == null || p.getLatitude() == null) continue;
+            if (!Integer.valueOf(1).equals(p.getStatus()) || p.getLongitude() == null || p.getLatitude() == null
+                    || Math.abs(p.getLongitude().doubleValue()) > 180 || Math.abs(p.getLatitude().doubleValue()) > 90) continue;
             double km = haversine(lng, lat, p.getLongitude().doubleValue(), p.getLatitude().doubleValue());
             if (km <= radiusKm) {
                 list.add(toVo(p, km));
@@ -155,6 +162,6 @@ public class PickupGeoService {
         double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
                 + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
                 * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-        return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
     }
 }
