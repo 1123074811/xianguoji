@@ -21,5 +21,5 @@ export const cartApi = {
     request<void>({ url: '/api/u/cart/clear', method: 'DELETE' }),
 
   count: () =>
-    request<number>({ url: '/api/u/cart/count' }),
+    request<number>({ url: '/api/u/cart/count', silent: true, optionalAuth: true }),
 };

@@ -73,6 +73,14 @@ describe('useCartStore - TC-FE-U-CART-001', () => {
     expect(store.selectedItems[0].id).toBe(1)
   })
 
+  it('角标请求被拒绝时清除旧数量且不抛出未处理的异常', async () => {
+    vi.mocked(cartApi.count).mockRejectedValueOnce({ code: 4010 })
+    const store = useCartStore()
+    store.count = 4
+    await store.refreshCount()
+    expect(store.totalCount).toBe(0)
+  })
+
   it('TC-FE-U-CART-001c: addToCart 应调用 API 并刷新计数', async () => {
     ;(cartApi.add as any).mockResolvedValue(undefined)
     ;(cartApi.count as any).mockResolvedValue(3)

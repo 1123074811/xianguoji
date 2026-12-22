@@ -24,7 +24,12 @@ export const useCartStore = defineStore('cart', () => {
   }
 
   async function refreshCount() {
-    count.value = await cartApi.count();
+    // 角标加载失败不能中断页面浏览或让已成功的加购操作报错。
+    try {
+      count.value = await cartApi.count();
+    } catch {
+      count.value = 0;
+    }
   }
 
   async function addToCart(skuId: number, quantity = 1) {

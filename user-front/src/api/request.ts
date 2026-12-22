@@ -40,6 +40,8 @@ interface RequestOptions {
   silent?: boolean;
   /** 不需要登录态也不会 401 跳转 */
   anonymous?: boolean;
+  /** 公开页面的登录态附加请求，凭证失效后留在当前页面 */
+  optionalAuth?: boolean;
   /** F-6: 幂等请求 ID */
   requestId?: string;
 }
@@ -173,6 +175,13 @@ export function request<T = any>(opts: RequestOptions): Promise<T> {
         ...opts.header,
       },
       success: (res) => {
+        if (opts.optionalAuth) {
+          const body = res.data as R<T>;
+          if (res.statusCode === 401 || body?.code === 4010 || body?.code === 4011) {
+            if (token && userStore.token === token) userStore.logout();
+            return reject(body || res);
+          }
+        }
         // 处理 token 续期（S-7）
         const renewalToken = res.header?.['X-Token-Renewal'] || res.header?.['x-token-renewal'];
         if (renewalToken && typeof renewalToken === 'string') {
