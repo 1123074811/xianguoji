@@ -6,16 +6,17 @@ import com.xianguoji.server.common.config.OssProperties;
 import com.xianguoji.server.common.exception.BizException;
 import com.xianguoji.server.common.result.ResultCode;
 import com.xianguoji.server.common.service.SecurityEventService;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
@@ -24,11 +25,20 @@ import java.util.UUID;
 
 @Slf4j
 @Service
-@ConditionalOnBean(OSS.class)
 @RequiredArgsConstructor
 public class OssService {
 
-    private final OSS ossClient;
+    private final ObjectProvider<OSS> ossProvider;
+
+    @Value("${xianguoji.upload.local:false}")
+    private boolean localStorage;
+
+    @Value("${xianguoji.upload.base-dir}")
+    private String uploadBaseDir;
+
+    @Value("${xianguoji.upload.domain}")
+    private String uploadDomain;
+
     private final OssProperties props;
     private final SecurityEventService securityEventService;
 
@@ -100,6 +110,22 @@ public class OssService {
         String key = (dir == null || dir.isBlank() ? "upload" : dir.replaceAll("^/+|/+$", ""))
                 + "/" + datePath + "/" + fileName;
 
+        if (localStorage) {
+            Path base = Path.of(uploadBaseDir).toAbsolutePath().normalize();
+            Path target = base.resolve(key).normalize();
+            if (!target.startsWith(base)) throw new BizException(ResultCode.PARAM_ERROR, "无效上传路径");
+            try (InputStream in = file.getInputStream()) {
+                Files.createDirectories(target.getParent());
+                Files.copy(in, target);
+                return uploadDomain.replaceAll("/+$", "") + "/" + key;
+            } catch (IOException e) {
+                log.error("本地上传失败", e);
+                throw new BizException(ResultCode.INTERNAL_ERROR, "文件上传失败");
+            }
+        }
+
+        OSS ossClient = ossProvider.getIfAvailable();
+        if (ossClient == null) throw new BizException(ResultCode.INTERNAL_ERROR, "未配置文件存储服务");
         ObjectMetadata meta = new ObjectMetadata();
         meta.setContentLength(file.getSize());
         if (contentType != null) meta.setContentType(contentType);
