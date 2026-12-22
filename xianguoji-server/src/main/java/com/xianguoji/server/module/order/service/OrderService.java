@@ -28,7 +28,7 @@ public interface OrderService {
 
     void repurchase(Long uid, String orderNo);
 
-    void applyRefund(Long uid, RefundApplyDto dto);
+    String applyRefund(Long uid, RefundApplyDto dto);
 
     RefundVO getRefundDetail(Long uid, String refundNo);
 

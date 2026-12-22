@@ -18,6 +18,8 @@ public class OrderVO {
 
     private Long id;
     private String orderNo;
+    private String refundNo;
+    private String refundReason;
     private Integer status;
     private Integer payStatus;
     private Integer deliveryType;

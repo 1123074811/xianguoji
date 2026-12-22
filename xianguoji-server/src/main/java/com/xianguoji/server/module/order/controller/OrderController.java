@@ -98,9 +98,8 @@ public class OrderController {
     @Operation(summary = "申请售后")
     @PostMapping("/api/u/refund")
     @LoginRequired
-    public R<Void> applyRefund(@Valid @RequestBody RefundApplyDto dto) {
-        orderService.applyRefund(LoginContext.uid(), dto);
-        return R.ok();
+    public R<Map<String, String>> applyRefund(@Valid @RequestBody RefundApplyDto dto) {
+        return R.ok(Map.of("refundNo", orderService.applyRefund(LoginContext.uid(), dto)));
     }
 
     @Operation(summary = "售后详情")

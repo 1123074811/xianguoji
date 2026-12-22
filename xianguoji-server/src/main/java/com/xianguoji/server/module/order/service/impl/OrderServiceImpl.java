@@ -473,7 +473,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void applyRefund(Long uid, RefundApplyDto dto) {
+    public String applyRefund(Long uid, RefundApplyDto dto) {
         Order order = getOrderForUpdate(dto.getOrderNo());
         if (!order.getUserId().equals(uid)) throw new BizException(ResultCode.ACCESS_DENIED);
         if (!isRefundableStatus(order.getStatus())) {
@@ -485,7 +485,7 @@ public class OrderServiceImpl implements OrderService {
                 .in(Refund::getStatus, 0, 1, 3)
                 .last("LIMIT 1"));
         if (existing != null) {
-            return;
+            return existing.getRefundNo();
         }
 
         int fromStatus = order.getStatus();
@@ -506,6 +506,7 @@ public class OrderServiceImpl implements OrderService {
 
         // WebSocket通知商家端
         afterCommit(() -> wsNotificationService.notifyRefundApply(order.getOrderNo(), order.getPayAmount().toPlainString()));
+        return refund.getRefundNo();
     }
 
     @Override
@@ -556,7 +557,19 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public OrderVO adminOrderDetail(String orderNo) {
-        return toOrderVO(getOrderByNo(orderNo));
+        Order order = getOrderByNo(orderNo);
+        OrderVO detail = toOrderVO(order);
+        if (order.getStatus() == OrderStatus.REFUNDING.getCode()) {
+            Refund pending = refundMapper.selectOne(new LambdaQueryWrapper<Refund>()
+                    .eq(Refund::getOrderId, order.getId())
+                    .in(Refund::getStatus, 0, 1)
+                    .orderByDesc(Refund::getId).last("LIMIT 1"));
+            if (pending != null) {
+                detail.setRefundNo(pending.getRefundNo());
+                detail.setRefundReason(pending.getReason());
+            }
+        }
+        return detail;
     }
 
     @Override
