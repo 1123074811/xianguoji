@@ -172,11 +172,11 @@
             <span class="material-symbols-outlined text-[120px]">local_shipping</span>
           </div>
           <div class="relative z-10">
-            <h4 class="font-label-bold text-white/80 uppercase text-[10px] tracking-widest mb-1">每周配送可靠性</h4>
-            <div class="text-3xl font-bold mb-4">98.2%</div>
+            <h4 class="font-label-bold text-white/80 uppercase text-[10px] tracking-widest mb-1">近7天下单 · 已付配送单完成率</h4>
+            <div class="text-3xl font-bold mb-4">{{ shipping?.orders ? (100 * shipping.completed / shipping.orders).toFixed(1) + '%' : '—' }}</div>
             <div class="flex items-center gap-2 text-xs bg-white/10 w-fit px-2 py-1 rounded">
-              <span class="material-symbols-outlined text-sm">trending_up</span>
-              <span>比上周增加 2.4%</span>
+              <span v-if="shipping">已完成 {{ shipping.completed }} / {{ shipping.orders }} 单</span>
+              <span v-else>暂无数据</span>
             </div>
           </div>
         </div>
@@ -296,6 +296,7 @@
 
 <script setup lang="ts">
 import { ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
+import { statApi } from '@/api/modules/stat'
 import { adminShopApi } from '@/api/modules/shop'
 import type { AdminPickupPointVO, AdminDeliverySettingVO } from '@/api/types/shop'
 import { loadAmap, isAmapKeyConfigured } from '@/utils/amap'
@@ -559,7 +560,9 @@ function getPointIcon(index: number) { return pointIcons[index % pointIcons.leng
 function getPointIconBg(index: number) { return pointIconBgs[index % pointIconBgs.length] }
 function getPointIconColor(index: number) { return pointIconColors[index % pointIconColors.length] }
 
+const shipping = ref<{ completed: number; orders: number }>()
 onMounted(async () => {
+  statApi.shipping().then(data => { shipping.value = data }).catch(() => toast.error('配送统计加载失败'))
   await Promise.all([loadPickupPoints(), loadDeliverySetting()])
   initRangeMap()
 })

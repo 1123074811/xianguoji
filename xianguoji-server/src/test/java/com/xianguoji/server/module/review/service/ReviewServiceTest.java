@@ -103,7 +103,7 @@ class ReviewServiceTest extends AbstractServiceTest {
             ReviewAddDto dto = new ReviewAddDto();
             dto.setOrderItemId(999L);
             
-            when(orderItemMapper.selectById(999L)).thenReturn(null);
+            when(orderItemMapper.lockForReview(999L, null, uid)).thenReturn(null);
 
             // Act & Assert
             BizException exception = assertThrows(BizException.class, () -> {
@@ -121,7 +121,7 @@ class ReviewServiceTest extends AbstractServiceTest {
             dto.setOrderItemId(1L);
             
             OrderItem item = createOrderItem(1L, 1L, "Apple", 1);
-            when(orderItemMapper.selectById(1L)).thenReturn(item);
+            when(orderItemMapper.lockForReview(1L, dto.getOrderId(), uid)).thenReturn(item);
 
             // Act & Assert
             BizException exception = assertThrows(BizException.class, () -> {
@@ -145,8 +145,11 @@ class ReviewServiceTest extends AbstractServiceTest {
             OrderItem item = createOrderItem(1L, 1L, "Apple", 0);
             item.setProductId(1L);
             
-            when(orderItemMapper.selectById(1L)).thenReturn(item);
-            when(reviewMapper.insert(any(Review.class))).thenReturn(1);
+            when(orderItemMapper.lockForReview(1L, dto.getOrderId(), uid)).thenReturn(item);
+            when(reviewMapper.insert(any(Review.class))).thenAnswer(call -> {
+                call.<Review>getArgument(0).setId(15L);
+                return 1;
+            });
             when(orderItemMapper.updateById(any(OrderItem.class))).thenReturn(1);
 
             // Act
@@ -155,7 +158,7 @@ class ReviewServiceTest extends AbstractServiceTest {
             // Assert
             verify(reviewMapper).insert(any(Review.class));
             verify(orderItemMapper).updateById(any(OrderItem.class));
-            verify(wsNotificationService).notifyReviewSubmitted(anyLong(), anyString(), anyInt());
+            verify(wsNotificationService).notifyReviewSubmitted(eq(15L), eq("Apple"), anyInt());
         }
     }
 
@@ -256,7 +259,7 @@ class ReviewServiceTest extends AbstractServiceTest {
         void getReviewSummary_shouldReturnSummary_success() {
             // Arrange
             Long productId = 1L;
-            when(reviewMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(10L, 8L, 1L, 1L, 3L);
+            when(reviewMapper.summary(productId)).thenReturn(new ReviewSummaryVO(10L, 4.2, 8L, 1L, 1L, 3L));
 
             // Act
             ReviewSummaryVO result = reviewService.getReviewSummary(productId);
@@ -264,6 +267,7 @@ class ReviewServiceTest extends AbstractServiceTest {
             // Assert
             assertNotNull(result);
             assertEquals(10L, result.getTotalCount());
+            assertEquals(4.2, result.getAvgRating());
             assertEquals(8L, result.getGoodCount());
             assertEquals(1L, result.getMiddleCount());
             assertEquals(1L, result.getBadCount());

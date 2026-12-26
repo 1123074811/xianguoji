@@ -2,11 +2,8 @@ package com.xianguoji.server.module.stat.controller;
 
 import com.xianguoji.server.support.ResponseAssertions;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xianguoji.server.AbstractApiTest;
-import com.xianguoji.server.module.order.entity.Order;
-import com.xianguoji.server.module.order.mapper.OrderMapper;
+import com.xianguoji.server.module.stat.mapper.StatisticsMapper;
 import com.xianguoji.server.module.promo.entity.Coupon;
 import com.xianguoji.server.module.promo.mapper.CouponMapper;
 import com.xianguoji.server.module.promo.mapper.UserCouponMapper;
@@ -20,7 +17,6 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -39,7 +35,7 @@ class CustomerControllerTest extends AbstractApiTest {
     private UserMapper userMapper;
     
     @MockBean
-    private OrderMapper orderMapper;
+    private StatisticsMapper stats;
     
     @MockBean
     private UserCouponMapper userCouponMapper;
@@ -57,16 +53,9 @@ class CustomerControllerTest extends AbstractApiTest {
         @DisplayName("TC-API-CUSTOMER-001: Should return customer page")
         void page_shouldReturnPage_success() throws Exception {
             // Arrange
-            List<User> users = List.of(createUser(1L, "Test User", "13800138000"));
-            var page = new Page<User>(1, 20);
-            page.setRecords(users);
-            page.setTotal(1);
-            
-            when(userMapper.selectPage(any(), any(LambdaQueryWrapper.class))).thenReturn(page);
-            when(orderMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(5L);
-            List<Order> orders = List.of(createOrder(1L, new BigDecimal("100"), 1));
-            when(orderMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(orders);
-            when(orderMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(orders.get(0));
+            var now = LocalDateTime.now();
+            when(stats.page(0,20)).thenReturn(List.of(new StatisticsMapper.CustomerRow(
+                    1L, "Test User", null, "13800138000", "new", now, 5L, new BigDecimal("100"), now, 1L)));
 
             // Act
             MvcResult result = performGet("/api/admin/customer/page?page=1&size=20", adminToken)
@@ -102,9 +91,7 @@ class CustomerControllerTest extends AbstractApiTest {
             User user = createUser(id, "Test User", "13800138000");
             
             when(userMapper.selectById(id)).thenReturn(user);
-            when(orderMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(5L);
-            List<Order> orders = List.of(createOrder(1L, new BigDecimal("100"), 1));
-            when(orderMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(orders);
+            when(stats.customer(id)).thenReturn(new StatisticsMapper.Totals(5,1,new BigDecimal("100")));
 
             // Act
             MvcResult result = performGet("/api/admin/customer/" + id, adminToken)
@@ -203,16 +190,6 @@ class CustomerControllerTest extends AbstractApiTest {
         user.setAvatar("http://test.com/avatar.jpg");
         user.setRegisterTime(LocalDateTime.now());
         return user;
-    }
-
-    private Order createOrder(Long id, BigDecimal payAmount, Integer payStatus) {
-        Order order = new Order();
-        order.setId(id);
-        order.setPayAmount(payAmount);
-        order.setPayStatus(payStatus);
-        order.setUserId(1L);
-        order.setCreatedAt(LocalDateTime.now());
-        return order;
     }
 
     private Coupon createCoupon(Long id, String name, Integer validType, Integer validDays) {

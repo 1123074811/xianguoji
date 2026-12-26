@@ -4,11 +4,11 @@
     <div class="mb-stack-lg flex justify-between items-end">
       <div>
         <h1 class="font-h1 text-h1 text-on-surface mb-1">经营分析</h1>
-        <p class="font-body-md text-body-md text-slate-500">深度洞察店铺经营数据，辅助决策优化。</p>
+        <p class="font-body-md text-body-md text-slate-500">按下单日期统计，周期适用于核心指标、品类和商品排行。</p>
       </div>
       <div class="flex items-center gap-3">
         <div class="flex bg-surface-container-low p-1 rounded-lg">
-          <button v-for="period in periods" :key="period.label" @click="switchPeriod(period)"
+          <button v-for="period in periods" :key="period.label" :disabled="loading" @click="switchPeriod(period)"
             class="px-4 py-1.5 rounded font-label-bold text-xs transition-colors"
             :class="activePeriod === period.label ? 'bg-white shadow-sm text-primary' : 'text-slate-500 hover:text-slate-700'">
             {{ period.label }}
@@ -17,7 +17,9 @@
       </div>
     </div>
 
-    <!-- Core KPI Cards -->
+    <p v-if="loading" class="text-slate-500">正在加载经营数据…</p>
+    <button v-else-if="loadFailed" @click="loadAll">加载失败，点击重试</button>
+    <template v-else>
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter mb-stack-lg">
       <div v-for="kpi in kpiCards" :key="kpi.label" class="bg-white p-stack-md border border-outline-variant rounded-xl shadow-sm hover:shadow-md transition-shadow">
         <div class="flex items-center justify-between mb-stack-sm">
@@ -55,18 +57,18 @@
       <!-- Category Distribution -->
       <div class="bg-white border border-outline-variant rounded-xl p-stack-md">
         <div class="flex items-center justify-between mb-stack-lg">
-          <h3 class="font-h3 text-h3">品类销售占比</h3>
+          <h3 class="font-h3 text-h3">品类商品实收占比</h3>
         </div>
         <div class="flex items-center gap-8">
           <div class="relative w-40 h-40 shrink-0">
             <svg class="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
               <circle cx="18" cy="18" fill="transparent" r="14" stroke="#f1f5f9" stroke-width="4"></circle>
-              <circle v-for="(seg, i) in donutSegments" :key="i" cx="18" cy="18" fill="transparent" r="14"
+              <circle pathLength="100" v-for="(seg, i) in donutSegments" :key="i" cx="18" cy="18" fill="transparent" r="14"
                 :stroke="seg.color" :stroke-dasharray="`${seg.percent} ${100 - seg.percent}`" :stroke-dashoffset="seg.offset" stroke-width="4"></circle>
             </svg>
             <div class="absolute inset-0 flex flex-col items-center justify-center">
               <span class="text-lg font-bold">¥{{ shortMoney(totalCategoryRevenue) }}</span>
-              <span class="text-[9px] text-slate-400">总营收</span>
+              <span class="text-[9px] text-slate-400">商品实收</span>
             </div>
           </div>
           <div class="flex-1 space-y-3">
@@ -112,37 +114,26 @@
 
       <div class="lg:col-span-2 bg-white border border-outline-variant rounded-xl overflow-hidden">
         <div class="p-stack-md border-b border-slate-100 flex items-center justify-between">
-          <h3 class="font-h3 text-h3">商品绩效排行</h3>
+          <h3 class="font-h3 text-h3">商品销量排行</h3>
+          <span class="text-xs text-slate-500">按成交小计分摊优惠，扣除配送费及已退款订单</span>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
             <thead class="bg-slate-50 border-b border-slate-200">
               <tr>
                 <th class="px-6 py-3 font-table-header text-table-header text-slate-500 uppercase">商品</th>
-                <th class="px-6 py-3 font-table-header text-table-header text-slate-500 uppercase text-right">营收</th>
+                <th class="px-6 py-3 font-table-header text-table-header text-slate-500 uppercase text-right">商品实收</th>
                 <th class="px-6 py-3 font-table-header text-table-header text-slate-500 uppercase text-right">销量</th>
-                <th class="px-6 py-3 font-table-header text-table-header text-slate-500 uppercase text-right">利润率</th>
-                <th class="px-6 py-3 font-table-header text-table-header text-slate-500 uppercase text-right">退货率</th>
-                <th class="px-6 py-3 font-table-header text-table-header text-slate-500 uppercase">趋势</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
               <tr v-if="productPerformance.length === 0">
-                <td colspan="6" class="px-6 py-8 text-center text-sm text-slate-400">暂无数据</td>
+                <td colspan="3" class="px-6 py-8 text-center text-sm text-slate-400">暂无数据</td>
               </tr>
               <tr v-for="prod in productPerformance" :key="prod.id" class="hover:bg-slate-50 transition-colors h-[48px]">
                 <td class="px-6 py-3 font-label-bold text-slate-800">{{ prod.name }}</td>
                 <td class="px-6 py-3 text-right font-medium text-sm">¥{{ formatNumber(prod.revenue) }}</td>
                 <td class="px-6 py-3 text-right text-sm text-slate-600">{{ prod.sales }}</td>
-                <td class="px-6 py-3 text-right">
-                  <span class="text-sm font-bold" :class="prod.margin > 30 ? 'text-green-600' : 'text-amber-600'">{{ prod.margin }}%</span>
-                </td>
-                <td class="px-6 py-3 text-right text-sm text-slate-600">{{ prod.returnRate }}%</td>
-                <td class="px-6">
-                  <span class="text-xs flex items-center gap-1 font-bold" :class="prod.trend >= 0 ? 'text-green-600' : 'text-error'">
-                    <span class="material-symbols-outlined text-sm">{{ prod.trend >= 0 ? 'trending_up' : 'trending_down' }}</span>{{ Math.abs(prod.trend) }}%
-                  </span>
-                </td>
               </tr>
             </tbody>
           </table>
@@ -166,6 +157,7 @@
         <span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>23:00</span>
       </div>
     </div>
+    </template>
   </div>
 </template>
 
@@ -225,7 +217,7 @@ function shortMoney(v: number | string) {
   const n = Number(v) || 0
   if (n >= 10000) return (n / 10000).toFixed(1) + 'W'
   if (n >= 1000) return (n / 1000).toFixed(1) + 'K'
-  return n.toFixed(0)
+  return n.toFixed(2)
 }
 
 function formatNumber(v: any) {
@@ -244,14 +236,18 @@ function segBarColor(i: number) {
   return ['bg-primary', 'bg-secondary', 'bg-amber-400', 'bg-slate-300'][i] || 'bg-slate-300'
 }
 
+const loading = ref(true)
+const loadFailed = ref(false)
 async function loadAll() {
+  loading.value = true
+  loadFailed.value = false
   try {
     const [k, rev, cat, seg, perf, heat] = await Promise.all([
       statApi.analysisKpi(activeDays.value),
       statApi.revenueTrend(6),
-      statApi.categoryDistribution(),
+      statApi.categoryDistribution(activeDays.value),
       statApi.customerSegments(),
-      statApi.productPerformance(10),
+      statApi.productPerformance(10, activeDays.value),
       statApi.hourlyHeatmap(),
     ])
     kpi.value = k || {}
@@ -262,14 +258,17 @@ async function loadAll() {
     productPerformance.value = perf || []
     heatmapData.value = heat || []
   } catch (e) {
+    loadFailed.value = true
     console.warn('加载经营分析失败', e)
+  } finally {
+    loading.value = false
   }
 }
 
 function switchPeriod(p: { label: string; days: number }) {
   activePeriod.value = p.label
   activeDays.value = p.days
-  statApi.analysisKpi(p.days).then(k => { kpi.value = k || {} }).catch(() => {})
+  void loadAll()
 }
 
 onMounted(loadAll)

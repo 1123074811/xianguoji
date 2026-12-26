@@ -1,5 +1,6 @@
 package com.xianguoji.server.module.order.service.impl;
 
+import com.xianguoji.server.common.config.DemoMode;
 import com.alibaba.excel.EasyExcel;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -40,9 +41,7 @@ import com.xianguoji.server.module.promo.mapper.UserCouponMapper;
 import com.xianguoji.server.module.promo.service.GroupBuyService;
 import com.xianguoji.server.module.promo.service.PromoService;
 import com.xianguoji.server.module.promo.service.CouponPolicy;
-import com.xianguoji.server.common.event.OrderCreatedEvent;
 import com.xianguoji.server.common.event.OrderPaidEvent;
-import com.xianguoji.server.common.event.OrderCancelledEvent;
 import com.xianguoji.server.common.websocket.WsNotificationService;
 import com.xianguoji.server.module.shop.entity.DeliverySetting;
 import com.xianguoji.server.module.shop.entity.PickupPoint;
@@ -73,6 +72,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class OrderServiceImpl implements OrderService {
 
+    private final DemoMode demoMode;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final OrderStatusLogMapper statusLogMapper;
@@ -327,9 +327,6 @@ public class OrderServiceImpl implements OrderService {
                     afterCommit(() -> notifyIfStockWarn(productId));
                 });
 
-        // 10. P2-5: 发布订单创建事件（异步处理销量统计等）
-        eventPublisher.publishEvent(new OrderCreatedEvent(this, orderNo, order.getId(), uid));
-
         return orderNo;
     }
 
@@ -353,6 +350,7 @@ public class OrderServiceImpl implements OrderService {
             }
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "订单状态不允许支付");
         }
+        demoMode.requireEnabled();
         LocalDateTime paidAt = LocalDateTime.now();
         String payNo = "MOCK" + OrderNoUtil.gen();
         order.setStatus(OrderStatus.PENDING_ACCEPT.getCode());
@@ -601,6 +599,7 @@ public class OrderServiceImpl implements OrderService {
         refund.setType(1);
         refund.setAmount(order.getPayAmount());
         refund.setReason("商家拒单: " + reason);
+        demoMode.requireMockRefund(order.getPayMethod());
         completeMockRefund(refund);
         refundMapper.insert(refund);
         order.setStatus(OrderStatus.REFUNDED.getCode());
@@ -682,6 +681,7 @@ public class OrderServiceImpl implements OrderService {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "退款单状态不正确");
         }
         int originalStatus = refundOriginalStatus(order.getId());
+        demoMode.requireMockRefund(order.getPayMethod());
         completeMockRefund(refund);
         refundMapper.updateById(refund);
         order.setPayStatus(2);
@@ -786,10 +786,6 @@ public class OrderServiceImpl implements OrderService {
                     .setSql("status = CASE WHEN expire_at <= CURRENT_TIMESTAMP THEN 2 ELSE 0 END")
                     .set(UserCoupon::getOrderId, null)
                     .set(UserCoupon::getUsedAt, null));
-        }
-        // 拼团订单没有发布普通订单创建事件，不能回退普通订单销量计数。
-        if (order.getGroupBuyInstanceId() == null) {
-            eventPublisher.publishEvent(new OrderCancelledEvent(this, order.getOrderNo(), order.getId(), "订单资源已释放"));
         }
     }
 

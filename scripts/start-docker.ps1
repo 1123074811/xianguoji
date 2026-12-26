@@ -16,7 +16,7 @@ try {
         # Separate builds also work on Docker Desktop with non-ASCII project paths.
         Push-Location xianguoji-server
         try {
-            Invoke-CheckedCommand mvn.cmd @('-B','-DskipTests','package')
+            Invoke-CheckedCommand mvn.cmd @('-B','-DskipTests','clean','package')
         } finally { Pop-Location }
 
         $previousApi = $env:VITE_API_BASE
@@ -28,8 +28,21 @@ try {
                 Push-Location $frontend
                 try {
                     if (!(Test-Path node_modules)) { Invoke-CheckedCommand npm.cmd @('ci') }
+                    # 独立清理本项目生成的 Docker 产物，避免旧哈希文件进入镜像。
+                    $output = Join-Path (Get-Location) 'dist/docker'
+                    if (Test-Path -LiteralPath $output) {
+                        foreach ($dir in @('dist', 'dist/docker')) {
+                            if ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                                throw "Refusing to clean linked output directory: $dir"
+                            }
+                        }
+                        if ((Resolve-Path -LiteralPath $output).Path -ne [IO.Path]::GetFullPath((Join-Path $root "$frontend/dist/docker"))) {
+                            throw "Unexpected build directory: $output"
+                        }
+                        Remove-Item -LiteralPath $output -Recurse -Force
+                    }
                     if ($frontend -eq 'user-front') {
-                        $env:UNI_OUTPUT_DIR = Join-Path (Get-Location) 'dist/docker'
+                        $env:UNI_OUTPUT_DIR = $output
                         Invoke-CheckedCommand npm.cmd @('run','build:h5')
                     } else {
                         $env:UNI_OUTPUT_DIR = $previousOutput

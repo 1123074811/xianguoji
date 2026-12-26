@@ -1,0 +1,37 @@
+{
+  "baseline": "677bea06e6814ba7f65ca9fdd4a799c6fe6cb60d",
+  "extensions": [
+    "java",
+    "vue",
+    "ts",
+    "css",
+    "scss"
+  ],
+  "columns": [
+    "added including new",
+    "deleted",
+    "net"
+  ],
+  "paths": {
+    "xianguoji-server/src/main/java": [
+      414,
+      627,
+      -213
+    ],
+    "merchant-front/src": [
+      159,
+      133,
+      26
+    ],
+    "user-front/src": [
+      171,
+      266,
+      -95
+    ],
+    "total": [
+      744,
+      1026,
+      -282
+    ]
+  }
+}

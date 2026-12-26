@@ -1,5 +1,6 @@
 package com.xianguoji.server.module.promo.service.impl;
 
+import com.xianguoji.server.common.config.DemoMode;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -58,6 +59,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     private static final String SHARE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom RNG = new SecureRandom();
 
+    private final DemoMode demoMode;
     private final GroupBuyActivityMapper activityMapper;
     private final GroupBuyInstanceMapper instanceMapper;
     private final GroupBuyParticipantMapper participantMapper;
@@ -74,25 +76,27 @@ public class GroupBuyServiceImpl implements GroupBuyService {
 
     @Override
     public PageVO<GroupBuyActivityVO> getGroupBuyPage(Integer page, Integer size) {
-        Page<GroupBuyActivity> p = activityMapper.selectPage(new Page<>(page, size),
-                new LambdaQueryWrapper<GroupBuyActivity>()
-                        .eq(GroupBuyActivity::getStatus, 1)
-                        .ge(GroupBuyActivity::getEndTime, LocalDateTime.now())
-                        .orderByDesc(GroupBuyActivity::getCreatedAt));
-        List<GroupBuyActivityVO> voList = p.getRecords().stream().map(this::toActivityVO).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
-        return new PageVO<>(p.getTotal(), voList, page, size);
+        return activityPage(page, size, currentActivities());
     }
 
     @Override
     public PageVO<GroupBuyActivityVO> getAdminGroupBuyPage(Integer page, Integer size, Integer status) {
-        LambdaQueryWrapper<GroupBuyActivity> wrapper = new LambdaQueryWrapper<GroupBuyActivity>()
-                .orderByDesc(GroupBuyActivity::getCreatedAt);
-        if (status != null) {
-            wrapper.eq(GroupBuyActivity::getStatus, status);
-        }
-        Page<GroupBuyActivity> p = activityMapper.selectPage(new Page<>(page, size), wrapper);
-        List<GroupBuyActivityVO> voList = p.getRecords().stream().map(this::toActivityVO).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
-        return new PageVO<>(p.getTotal(), voList, page, size);
+        var filter = new LambdaQueryWrapper<GroupBuyActivity>();
+        if (status != null) filter.eq(GroupBuyActivity::getStatus, status);
+        return activityPage(page, size, filter);
+    }
+
+    private LambdaQueryWrapper<GroupBuyActivity> currentActivities() {
+        var now = LocalDateTime.now();
+        return new LambdaQueryWrapper<GroupBuyActivity>().eq(GroupBuyActivity::getStatus, 1)
+                .le(GroupBuyActivity::getStartTime, now).ge(GroupBuyActivity::getEndTime, now);
+    }
+
+    private PageVO<GroupBuyActivityVO> activityPage(int page, int size, LambdaQueryWrapper<GroupBuyActivity> filter) {
+        var result = activityMapper.selectPage(new Page<>(page, size), filter.select(GroupBuyActivity::getId)
+                .orderByDesc(GroupBuyActivity::getCreatedAt).orderByDesc(GroupBuyActivity::getId));
+        var ids = result.getRecords().stream().map(GroupBuyActivity::getId).toList();
+        return new PageVO<>(result.getTotal(), ids.isEmpty() ? List.of() : activityMapper.details(ids), page, size);
     }
 
     @Override
@@ -262,14 +266,9 @@ public class GroupBuyServiceImpl implements GroupBuyService {
 
     @Override
     public GroupBuyActivityVO getActivityByProduct(Long productId) {
-        GroupBuyActivity activity = activityMapper.selectOne(
-                new LambdaQueryWrapper<GroupBuyActivity>()
-                        .eq(GroupBuyActivity::getProductId, productId)
-                        .eq(GroupBuyActivity::getStatus, 1)
-                        .ge(GroupBuyActivity::getEndTime, LocalDateTime.now())
-                        .orderByDesc(GroupBuyActivity::getCreatedAt)
-                        .last("LIMIT 1"));
-        return activity == null ? null : toActivityVO(activity);
+        var activity = activityMapper.selectOne(currentActivities().eq(GroupBuyActivity::getProductId, productId)
+                .orderByDesc(GroupBuyActivity::getCreatedAt).orderByDesc(GroupBuyActivity::getId).last("LIMIT 1"));
+        return activity == null ? null : activityMapper.details(List.of(activity.getId())).stream().findFirst().orElse(null);
     }
 
     @Override
@@ -342,6 +341,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
             }
 
             boolean alreadyPaid = order.getPayStatus() != null && order.getPayStatus() == 1;
+            if (alreadyPaid) demoMode.requireMockRefund(order.getPayMethod());
             int targetStatus = alreadyPaid
                     ? OrderStatus.REFUNDED.getCode()
                     : OrderStatus.CANCELLED.getCode();
@@ -417,43 +417,13 @@ public class GroupBuyServiceImpl implements GroupBuyService {
 
     @Override
     public Map<String, Object> getStats() {
-        List<GroupBuyActivity> all = activityMapper.selectList(null);
-        long activeCount = all.stream().filter(a -> a.getStatus() != null && a.getStatus() == 1).count();
-        long totalJoin = all.stream().mapToInt(a -> a.getTotalJoinCount() == null ? 0 : a.getTotalJoinCount()).sum();
-        long totalSuccess = all.stream().mapToInt(a -> a.getSuccessCount() == null ? 0 : a.getSuccessCount()).sum();
-
-        long instanceTotal = instanceMapper.selectCount(null);
-        long instanceSuccess = instanceMapper.selectCount(new LambdaQueryWrapper<GroupBuyInstance>().eq(GroupBuyInstance::getStatus, 2));
-        long instanceFailed = instanceMapper.selectCount(new LambdaQueryWrapper<GroupBuyInstance>().eq(GroupBuyInstance::getStatus, 3));
-        long instanceOngoing = instanceMapper.selectCount(new LambdaQueryWrapper<GroupBuyInstance>().eq(GroupBuyInstance::getStatus, 1));
-
-        // 成团率（实例维度）
-        String successRate = instanceTotal > 0
-                ? String.format("%.1f", instanceSuccess * 100.0 / instanceTotal) + "%"
-                : "0%";
-
-        // 营收：成团实例的 group_price * target_size
-        BigDecimal revenue = BigDecimal.ZERO;
-        List<GroupBuyInstance> successInstances = instanceMapper.selectList(
-                new LambdaQueryWrapper<GroupBuyInstance>().eq(GroupBuyInstance::getStatus, 2));
-        for (GroupBuyInstance ins : successInstances) {
-            GroupBuyActivity a = activityMapper.selectById(ins.getActivityId());
-            if (a != null && a.getGroupPrice() != null && ins.getTargetSize() != null) {
-                revenue = revenue.add(a.getGroupPrice().multiply(BigDecimal.valueOf(ins.getTargetSize())));
-            }
-        }
-
-        Map<String, Object> stats = new LinkedHashMap<>();
-        stats.put("activeActivityCount", activeCount);
-        stats.put("totalActivity", all.size());
-        stats.put("instanceTotal", instanceTotal);
-        stats.put("instanceOngoing", instanceOngoing);
-        stats.put("instanceSuccess", instanceSuccess);
-        stats.put("instanceFailed", instanceFailed);
-        stats.put("totalJoinCount", totalJoin);
-        stats.put("totalSuccessGroups", totalSuccess);
-        stats.put("successRate", successRate);
-        stats.put("revenue", revenue);
+        var row = instanceMapper.summary();
+        String rate = row.instances() == 0 ? "—" :
+                String.format(java.util.Locale.ROOT, "%.1f%%", row.success() * 100.0 / row.instances());
+        Map<String, Object> stats = Map.of("activeActivityCount", row.active(), "totalActivity", row.activities(),
+                "instanceTotal", row.instances(), "instanceOngoing", row.ongoing(), "instanceSuccess", row.success(),
+                "instanceFailed", row.failed(), "totalJoinCount", row.joined(), "totalSuccessGroups", row.success(),
+                "successRate", rate, "revenue", row.revenue());
         return stats;
     }
 
@@ -618,37 +588,4 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         return sku;
     }
 
-    private GroupBuyActivityVO toActivityVO(GroupBuyActivity a) {
-        Product product = productMapper.selectById(a.getProductId());
-        ProductSku sku = skuMapper.selectById(a.getSkuId());
-        long ongoing = instanceMapper.selectCount(new LambdaQueryWrapper<GroupBuyInstance>()
-                .eq(GroupBuyInstance::getActivityId, a.getId())
-                .eq(GroupBuyInstance::getStatus, 1));
-        long success = instanceMapper.selectCount(new LambdaQueryWrapper<GroupBuyInstance>()
-                .eq(GroupBuyInstance::getActivityId, a.getId())
-                .eq(GroupBuyInstance::getStatus, 2));
-        long failed = instanceMapper.selectCount(new LambdaQueryWrapper<GroupBuyInstance>()
-                .eq(GroupBuyInstance::getActivityId, a.getId())
-                .eq(GroupBuyInstance::getStatus, 3));
-        return GroupBuyActivityVO.builder()
-                .id(a.getId())
-                .productId(a.getProductId())
-                .skuId(a.getSkuId())
-                .productName(product != null ? product.getName() : "")
-                .mainImage(product != null ? product.getMainImage() : "")
-                .groupPrice(a.getGroupPrice())
-                .originalPrice(sku != null ? sku.getOriginalPrice() : BigDecimal.ZERO)
-                .groupSize(a.getGroupSize())
-                .validHours(a.getValidHours())
-                .startTime(a.getStartTime())
-                .endTime(a.getEndTime())
-                .totalJoinCount(a.getTotalJoinCount())
-                .successCount(a.getSuccessCount())
-                .status(a.getStatus())
-                .ongoingCount((int) ongoing)
-                .instanceSuccessCount((int) success)
-                .instanceFailedCount((int) failed)
-                .createdAt(a.getCreatedAt())
-                .build();
-    }
 }

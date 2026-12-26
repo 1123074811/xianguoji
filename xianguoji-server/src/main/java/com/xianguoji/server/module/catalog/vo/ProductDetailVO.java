@@ -3,6 +3,7 @@ package com.xianguoji.server.module.catalog.vo;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import com.xianguoji.server.module.review.vo.ReviewSummaryVO;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
@@ -44,15 +45,5 @@ public class ProductDetailVO {
         private BigDecimal originalPrice;
         private Integer stock;
         private Integer isDefault;
-    }
-
-    @Data
-    @Builder
-    @NoArgsConstructor
-    @AllArgsConstructor
-    public static class ReviewSummaryVO {
-        private long totalCount;
-        private Double avgRating;
-        private long withImageCount;
     }
 }

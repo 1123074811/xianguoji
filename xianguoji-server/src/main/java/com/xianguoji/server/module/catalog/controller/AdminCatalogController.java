@@ -18,7 +18,6 @@ import com.xianguoji.server.module.catalog.mapper.HotSearchMapper;
 import com.xianguoji.server.module.catalog.mapper.ProductImageMapper;
 import com.xianguoji.server.module.catalog.mapper.ProductMapper;
 import com.xianguoji.server.module.catalog.mapper.ProductSkuMapper;
-import com.xianguoji.server.common.cache.SalesRankService;
 import com.xianguoji.server.common.util.StockRedisHelper;
 import com.xianguoji.server.common.websocket.WsNotificationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,7 +44,6 @@ public class AdminCatalogController {
     private final BannerMapper bannerMapper;
     private final HotSearchMapper hotSearchMapper;
     private final StockRedisHelper stockRedisHelper;
-    private final SalesRankService salesRankService;
     private final WsNotificationService wsNotificationService;
 
     // ===== 分类 =====
@@ -93,7 +91,7 @@ public class AdminCatalogController {
                                             @RequestParam(required = false) String keyword,
                                             @RequestParam(defaultValue = "1") Integer page,
                                             @RequestParam(defaultValue = "20") Integer size) {
-        LambdaQueryWrapper<Product> wrapper = new LambdaQueryWrapper<>();
+        LambdaQueryWrapper<Product> wrapper = ProductMapper.paidProducts();
         if (status != null) wrapper.eq(Product::getStatus, status);
         if (categoryId != null && categoryId > 0) wrapper.eq(Product::getCategoryId, categoryId);
         if (keyword != null && !keyword.isBlank()) {
@@ -103,14 +101,6 @@ public class AdminCatalogController {
         }
         wrapper.orderByDesc(Product::getCreatedAt);
         var p = productMapper.selectPage(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size), wrapper);
-        // 合并当日 Redis 销量增量，使商家端实时看到销量变化
-        Map<Long, Integer> todayDelta = salesRankService.getTodaySalesDelta();
-        for (Product prod : p.getRecords()) {
-            Integer delta = todayDelta.get(prod.getId());
-            if (delta != null && delta != 0) {
-                prod.setSales(prod.getSales() + delta);
-            }
-        }
         return R.ok(new PageVO<>(p.getTotal(), p.getRecords(), page, size));
     }
 

@@ -1,0 +1,151 @@
+
+Maven selected tests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.737 s -- in com.xianguoji.server.common.config.DataInitializerTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.013 s -- in com.xianguoji.server.common.config.DemoModeTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.783 s -- in com.xianguoji.server.common.config.HealthEndpointTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.097 s -- in com.xianguoji.server.common.util.LocalUploadTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.425 s -- in com.xianguoji.server.common.util.StockRedisHelperTest
+[INFO] Tests run: 21, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.887 s -- in com.xianguoji.server.module.auth.service.impl.AuthServiceImplTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.328 s -- in com.xianguoji.server.module.catalog.service.CatalogServiceTest$CacheBehaviorTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in com.xianguoji.server.module.catalog.service.CatalogServiceTest$GetRecommendProductsTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in com.xianguoji.server.module.catalog.service.CatalogServiceTest$GetHotSearchListTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in com.xianguoji.server.module.catalog.service.CatalogServiceTest$GetBannerListTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.030 s -- in com.xianguoji.server.module.catalog.service.CatalogServiceTest$GetProductPageTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.013 s -- in com.xianguoji.server.module.catalog.service.CatalogServiceTest$GetProductDetailTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in com.xianguoji.server.module.catalog.service.CatalogServiceTest$GetCategoryTreeTests
+[INFO] Tests run: 20, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.157 s -- in com.xianguoji.server.module.order.service.impl.OrderServiceImplTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.352 s -- in com.xianguoji.server.module.promo.service.GroupBuyServiceTest$GetStatsTests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.029 s -- in com.xianguoji.server.module.promo.service.GroupBuyServiceTest$GetActivityByProductTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.019 s -- in com.xianguoji.server.module.promo.service.GroupBuyServiceTest$GetInstanceByShareCodeTests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.009 s -- in com.xianguoji.server.module.promo.service.GroupBuyServiceTest$GetInstanceDetailTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.019 s -- in com.xianguoji.server.module.promo.service.GroupBuyServiceTest$JoinTests
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.018 s -- in com.xianguoji.server.module.promo.service.GroupBuyServiceTest$LaunchTests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in com.xianguoji.server.module.promo.service.GroupBuyServiceTest$GetGroupBuyPageTests
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.061 s -- in com.xianguoji.server.module.promo.service.impl.PromoServiceImplTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.010 s -- in com.xianguoji.server.module.promo.service.PromoServiceTest$CalculateDiscountTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in com.xianguoji.server.module.promo.service.PromoServiceTest$GetUsableCouponsTests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in com.xianguoji.server.module.promo.service.PromoServiceTest$GetUserCouponsTests
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.029 s -- in com.xianguoji.server.module.promo.service.PromoServiceTest$ReceiveCouponTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in com.xianguoji.server.module.promo.service.PromoServiceTest$GetAvailableCouponsTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in com.xianguoji.server.module.report.service.ReportServiceTest$WriteToTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.759 s -- in com.xianguoji.server.module.report.service.ReportServiceTest$GenerateUnknownTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.065 s -- in com.xianguoji.server.module.report.service.ReportServiceTest$GenerateFinanceTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.038 s -- in com.xianguoji.server.module.report.service.ReportServiceTest$GenerateDeliveryTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.042 s -- in com.xianguoji.server.module.report.service.ReportServiceTest$GenerateCustomerTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.035 s -- in com.xianguoji.server.module.report.service.ReportServiceTest$GenerateInventoryTests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.035 s -- in com.xianguoji.server.module.report.service.ReportServiceTest$GenerateSalesTests
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in com.xianguoji.server.module.review.service.ReviewServiceTest$ReviewEdgeCaseTests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0 s -- in com.xianguoji.server.module.review.service.ReviewServiceTest$ToggleHiddenTests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0 s -- in com.xianguoji.server.module.review.service.ReviewServiceTest$ReplyReviewTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.026 s -- in com.xianguoji.server.module.review.service.ReviewServiceTest$AdminReviewPageTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in com.xianguoji.server.module.review.service.ReviewServiceTest$GetReviewSummaryTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in com.xianguoji.server.module.review.service.ReviewServiceTest$GetMyReviewsTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0 s -- in com.xianguoji.server.module.review.service.ReviewServiceTest$GetProductReviewsTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in com.xianguoji.server.module.review.service.ReviewServiceTest$SubmitReviewTests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0 s -- in com.xianguoji.server.module.review.service.ReviewServiceTest$GetPendingReviewsTests
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.055 s -- in com.xianguoji.server.module.stat.service.impl.StatServiceImplTest
+[INFO] Tests run: 158, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+[INFO] Finished at: 2026-12-26T20:31:42+08:00
+
+Merchant
+Test Files  5 passed (5)
+Tests  37 passed (37)
+Duration  2.03s (transform 391ms, setup 0ms, import 740ms, tests 39ms, environment 6.36s)
+
+User
+Test Files  5 passed (5)
+Tests  46 passed (46)
+Duration  1.58s (transform 390ms, setup 0ms, import 647ms, tests 46ms, environment 5.04s)
+
+Docker API
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS order state 7 pay status 1
+PASS order state 8 pay status 2
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+sink-1  | recover 1
+sink-1  | reject 1
+sink-1  | recover 2
+sink-1  | reject 2
+sink-1  | reject 3
+PASS 503 retry, business error quarantine after 3 attempts, pending=0
+PASS prod default rejects mock SMS send, login and admin reset
+
+Chromium
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS browser: guest product details and reload
+PASS browser: buyer refund submitted
+Failed: /api/pub/captcha net::ERR_ABORTED
+Failed: /assets/be-vietnam-pro-latin-500-normal-Bbj_xnOx.woff2 net::ERR_ABORTED
+Failed: /images/login-bg.jpg net::ERR_ABORTED
+Failed: /images/logo.png net::ERR_ABORTED
+Failed: /assets/be-vietnam-pro-latin-600-normal-BIOSsb3K.woff2 net::ERR_ABORTED
+Failed: /assets/be-vietnam-pro-latin-400-normal-CUeZSnpy.woff2 net::ERR_ABORTED
+Failed: /assets/icons-Ci_glxLh.woff2 net::ERR_ABORTED
+Failed: /assets/be-vietnam-pro-latin-700-normal-BTn4XQvX.woff2 net::ERR_ABORTED
+Failed: /api/admin/coupon/list net::ERR_ABORTED
+Failed: /api/ net::ERR_ABORTED
+Failed: /api/admin/chat/users net::ERR_ABORTED
+Failed: /api/admin/notification/unread-count net::ERR_ABORTED
+Failed: /api/ net::ERR_ABORTED
+Failed: /api/ net::ERR_ABORTED
+PASS browser: campaign, chat and paid item revenue
+Failed: /api/ net::ERR_ABORTED
+Failed: /api/ net::ERR_ABORTED
+Failed: /maps net::ERR_ABORTED
+Failed: /api/ net::ERR_ABORTED
+PASS browser: payment state from server overrides status=success after refund
+PASS browser: merchant approval and buyer sees refunded
+PASS order state 8 pay status 2
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+
+HTTP benchmark
+Validated KPI, hourly counts, buyer cohorts and LTV against 40,000 fixture rows
+All seven unchanged contracts match the reference
+
+Browser assets
+user cold 18 149927
+user repeat 18 0
+merchant cold 6 81609
+merchant repeat 6 0
+
+release2-build
+DONE  Build complete.
+
+review-merchant-build
+> vue-tsc -b && vite build --outDir dist/docker --emptyOutDir
+✓ built in 4.96s
+
+acceptance-mvn
+[INFO] Tests run: 158, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS

@@ -1,0 +1,25 @@
+2026-12-26T20:31:56.775818+08:00
+Windows-11-10.0.26200-SP0
+Docker version 29.10.2, build 57d3ebd
+Docker Compose version v5.8.1
+app healthy xianguoji-server:local
+merchant healthy xianguoji-merchant:local
+mysql healthy mysql:9.1
+redis healthy redis:7-alpine
+user healthy xianguoji-user:local
+CONTAINER                    REPOSITORY           TAG                 PLATFORM            IMAGE ID            SIZE                CREATED
+xianguoji-local-app-1        xianguoji-server     local               linux/amd64         163119713ab9        666MB               16 minutes ago
+xianguoji-local-merchant-1   xianguoji-merchant   local               linux/amd64         12bcf89b9c43        76.1MB              6 minutes ago
+xianguoji-local-mysql-1      mysql                9.1                 linux/amd64         0255b469f013        828MB               2 years ago
+xianguoji-local-redis-1      redis                7-alpine            linux/amd64         6ba19c50b567        57.3MB              2 months ago
+xianguoji-local-user-1       xianguoji-user       local               linux/amd64         85601ab60bf6        75.4MB              24 minutes ago
+v25.2.1
+Apache Maven 3.9.10 (5f519b97e944483d878815739f519b2eade0a91d)
+http://127.0.0.1:18080/actuator/health HTTP 200
+UP
+http://127.0.0.1:5173/ HTTP 200
+http://127.0.0.1:5174/login HTTP 200
+http://127.0.0.1:5173/api/pub/product/20 HTTP 200
+Product 20 sales=1 skuCount=2
+http://127.0.0.1:5174/api/pub/product/20 HTTP 200
+Product 20 sales=1 skuCount=2

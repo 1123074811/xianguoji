@@ -12,14 +12,13 @@ export type OrderTrendItem = { date: string; count: number };
 /** 后端 GET /api/admin/stat/order-status 返回（status -> count） */
 export type OrderStatusMap = Record<number, number>;
 
-/** 后端 GET /api/admin/stat/top-products 返回（直接 Product 实体列表） */
+/** 后端 GET /api/admin/stat/top-products 返回 */
 export interface TopProductVO {
   id: number;
   name: string;
   mainImage: string;
-  minPrice: string;
-  maxPrice: string;
-  totalStock: number;
+  revenue: number;
+  totalStock: number | null;
   sales: number;
 }
 

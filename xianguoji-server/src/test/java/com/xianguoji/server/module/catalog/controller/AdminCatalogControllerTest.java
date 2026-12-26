@@ -4,7 +4,6 @@ import com.xianguoji.server.support.ResponseAssertions;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.xianguoji.server.AbstractApiTest;
-import com.xianguoji.server.common.cache.SalesRankService;
 import com.xianguoji.server.common.util.StockRedisHelper;
 import com.xianguoji.server.common.websocket.WsNotificationService;
 import com.xianguoji.server.module.catalog.entity.*;
@@ -55,8 +54,7 @@ class AdminCatalogControllerTest extends AbstractApiTest {
     @MockBean
     private StockRedisHelper stockRedisHelper;
     
-    @MockBean
-    private SalesRankService salesRankService;
+
     
     @MockBean
     private WsNotificationService wsNotificationService;
@@ -173,7 +171,6 @@ class AdminCatalogControllerTest extends AbstractApiTest {
             page.setTotal(1);
             
             when(productMapper.selectPage(any(), any(LambdaQueryWrapper.class))).thenReturn(page);
-            when(salesRankService.getTodaySalesDelta()).thenReturn(new HashMap<>());
 
             // Act
             MvcResult result = performGet("/api/admin/product/page?status=1&categoryId=1&page=1&size=20", adminToken)

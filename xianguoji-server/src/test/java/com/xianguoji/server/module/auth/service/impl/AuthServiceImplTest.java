@@ -7,7 +7,9 @@ import com.xianguoji.server.common.security.JwtBlacklistManager;
 import com.xianguoji.server.common.security.JwtUtil;
 import com.xianguoji.server.common.security.LoginAttemptManager;
 import com.xianguoji.server.common.security.SmsRateLimiter;
-import com.xianguoji.server.common.util.IpUtil;
+import com.xianguoji.server.common.config.DemoMode;
+import com.xianguoji.server.module.auth.controller.AuthController;
+import com.xianguoji.server.module.auth.dto.AdminResetPasswordDto;
 import com.xianguoji.server.common.util.SmsUtil;
 import com.xianguoji.server.common.util.WechatUtil;
 import com.xianguoji.server.module.auth.dto.SmsLoginDto;
@@ -84,6 +86,8 @@ class AuthServiceImplTest {
     @Mock
     private ValueOperations<String, String> valueOperations;
 
+    @Mock private DemoMode demoMode;
+
     @InjectMocks
     private AuthServiceImpl authService;
 
@@ -95,8 +99,6 @@ class AuthServiceImplTest {
         ReflectionTestUtils.setField(authService, "passwordEncoder", passwordEncoder);
         ReflectionTestUtils.setField(authService, "smsProvider", "mock");
         
-        when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(IpUtil.getClientIp(any())).thenReturn("127.0.0.1");
     }
 
     /**
@@ -110,6 +112,7 @@ class AuthServiceImplTest {
         dto.setPhone(phone);
         dto.setCode("1234");
 
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn("1234");
         when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
         when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
@@ -151,6 +154,7 @@ class AuthServiceImplTest {
         existingUser.setNickname("测试用户");
         existingUser.setStatus(1);
 
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn("1234");
         when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(existingUser);
         when(jwtUtil.issueUserAccessToken(anyLong(), anyString())).thenReturn("access-token");
@@ -185,6 +189,7 @@ class AuthServiceImplTest {
         disabledUser.setPhone(phone);
         disabledUser.setStatus(0); // 禁用状态
 
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn("1234");
         when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(disabledUser);
 
@@ -204,6 +209,7 @@ class AuthServiceImplTest {
         dto.setPhone(phone);
         dto.setCode("9999"); // 错误的验证码
 
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn("1234"); // Redis中存储的是1234
 
         // Act & Assert
@@ -318,7 +324,6 @@ class AuthServiceImplTest {
         when(claims.get("type", String.class)).thenReturn("access");
 
         when(jwtUtil.parse(accessToken)).thenReturn(claims);
-        when(jwtBlacklistManager.isBlacklisted(accessToken)).thenReturn(false);
 
         // Act & Assert
         BizException exception = assertThrows(BizException.class, () -> authService.refreshToken(accessToken));
@@ -437,8 +442,8 @@ class AuthServiceImplTest {
 
         jakarta.servlet.http.HttpServletRequest request = mock(jakarta.servlet.http.HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn("127.0.0.1");
-        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(startsWith("captcha:"))).thenReturn("1234");
         when(staffMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(staff);
 
@@ -464,7 +469,6 @@ class AuthServiceImplTest {
 
         jakarta.servlet.http.HttpServletRequest request = mock(jakarta.servlet.http.HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn("127.0.0.1");
-        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
         // checkLocked throws ACCESS_DENIED
         doThrow(new BizException(ResultCode.ACCESS_DENIED, "账户已锁定，请15分钟后重试"))
@@ -496,8 +500,8 @@ class AuthServiceImplTest {
 
         jakarta.servlet.http.HttpServletRequest request = mock(jakarta.servlet.http.HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn("127.0.0.1");
-        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(startsWith("captcha:"))).thenReturn("1234");
         when(staffMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(staff);
         doNothing().when(loginAttemptManager).checkLocked(anyString(), anyString());
@@ -522,16 +526,15 @@ class AuthServiceImplTest {
      */
     @Test
     void logout_shouldBlacklistToken_whenTokenIsValid() {
-        // Arrange - 模拟Controller层logout逻辑
+        // 验证真实登出入口
         String token = "valid-access-token";
         Claims claims = mock(Claims.class);
         when(claims.getExpiration()).thenReturn(new java.util.Date(System.currentTimeMillis() + 3600000));
 
         when(jwtUtil.parse(token)).thenReturn(claims);
 
-        // Act - 模拟Controller中的blacklist调用
-        long remainMs = claims.getExpiration().getTime() - System.currentTimeMillis();
-        jwtBlacklistManager.blacklist(token, remainMs);
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+        new AuthController(authService, staffMapper, jwtBlacklistManager, jwtUtil).userLogout(request);
 
         // Assert
         verify(jwtBlacklistManager).blacklist(eq(token), anyLong());
@@ -558,6 +561,25 @@ class AuthServiceImplTest {
         verify(jwtBlacklistManager).blacklist(eq(oldRefreshToken), anyLong());
     }
 
+    @Test
+    void demoDisabledRejectsSmsAndResetBeforeAccessingStorage() {
+        doThrow(new BizException(ResultCode.BIZ_ERROR)).when(demoMode).requireEnabled();
+        assertThrows(BizException.class, () -> authService.sendSmsCode(new SmsSendDto(), request));
+        assertThrows(BizException.class, () -> authService.smsLogin(new SmsLoginDto()));
+        assertThrows(BizException.class, () -> authService.adminResetPassword(new AdminResetPasswordDto()));
+        verifyNoInteractions(staffMapper, userMapper, stringRedisTemplate, smsUtil);
+    }
+
+    @Test
+    void failedDeliveryDoesNotPublishCodeOrMarkSent() {
+        SmsSendDto dto = new SmsSendDto();
+        dto.setPhone("13800138001");
+        doThrow(new IllegalStateException("unavailable")).when(smsUtil).send(anyString(), anyString());
+        assertThrows(IllegalStateException.class, () -> authService.sendSmsCode(dto, request));
+        verifyNoInteractions(stringRedisTemplate);
+        verify(smsRateLimiter, never()).markSent(anyString());
+    }
+
     // ==================== SMS 频控 ====================
 
     /**
@@ -571,7 +593,6 @@ class AuthServiceImplTest {
 
         jakarta.servlet.http.HttpServletRequest request = mock(jakarta.servlet.http.HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn("127.0.0.1");
-        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
         // SmsRateLimiter.check throws when rate limited
         doThrow(new BizException(ResultCode.RATE_LIMITED, "验证码发送过于频繁，请60秒后重试"))
@@ -598,6 +619,7 @@ class AuthServiceImplTest {
         existingUser.setPhone(phone);
         existingUser.setStatus(1);
 
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn("1234");
         when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(existingUser);
         when(jwtUtil.issueUserAccessToken(anyLong(), anyString())).thenReturn("access-token");

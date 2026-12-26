@@ -8,6 +8,9 @@ import type {
 } from '@/api/types/stat';
 
 export const statApi = {
+  shipping: () =>
+    request<{ orders: number; completed: number }>({ url: '/api/admin/stat/shipping' }),
+
   dashboard: () =>
     request<DashboardVO>({ url: '/api/admin/stat/dashboard' }),
 
@@ -29,8 +32,8 @@ export const statApi = {
   revenueTrend: (months = 6) =>
     request<any[]>({ url: '/api/admin/stat/analysis/revenue-trend', params: { months } }),
 
-  categoryDistribution: () =>
-    request<any[]>({ url: '/api/admin/stat/analysis/category-distribution' }),
+  categoryDistribution: (days = 0) =>
+    request<any[]>({ url: '/api/admin/stat/analysis/category-distribution', params: { days } }),
 
   hourlyHeatmap: () =>
     request<any[]>({ url: '/api/admin/stat/analysis/hourly-heatmap' }),
@@ -38,6 +41,6 @@ export const statApi = {
   customerSegments: () =>
     request<any>({ url: '/api/admin/stat/analysis/customer-segments' }),
 
-  productPerformance: (limit = 10) =>
-    request<any[]>({ url: '/api/admin/stat/analysis/product-performance', params: { limit } }),
+  productPerformance: (limit = 10, days = 0) =>
+    request<any[]>({ url: '/api/admin/stat/analysis/product-performance', params: { limit, days } }),
 };

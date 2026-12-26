@@ -1,5 +1,6 @@
 package com.xianguoji.server.module.auth.service.impl;
 
+import com.xianguoji.server.common.config.DemoMode;
 import cn.hutool.core.util.RandomUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.xianguoji.server.common.annotation.RateLimit;
@@ -41,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
+    private final DemoMode demoMode;
     private final StringRedisTemplate stringRedisTemplate;
     private final UserMapper userMapper;
     private final StaffMapper staffMapper;
@@ -68,6 +70,7 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @RateLimit(key = "sms", limit = 5, period = 60)
     public void sendSmsCode(SmsSendDto dto, HttpServletRequest request) {
+        if ("mock".equals(smsProvider)) demoMode.requireEnabled();
         String phone = dto.getPhone();
         String ip = IpUtil.getClientIp(request);
 
@@ -75,16 +78,16 @@ public class AuthServiceImpl implements AuthService {
         smsRateLimiter.check(phone, ip);
 
         String code = "mock".equals(smsProvider) ? DEV_FIXED_CODE : RandomUtil.randomNumbers(4);
+        smsUtil.send(phone, code);
         stringRedisTemplate.opsForValue().set(SMS_CODE_PREFIX + phone, code, CODE_TTL_MINUTES, TimeUnit.MINUTES);
 
         // S-4: 发送成功后标记60s冷却
         smsRateLimiter.markSent(phone);
-
-        smsUtil.send(phone, code);
     }
 
     @Override
     public LoginVO smsLogin(SmsLoginDto dto) {
+        if ("mock".equals(smsProvider)) demoMode.requireEnabled();
         String phone = dto.getPhone();
         String redisCode = stringRedisTemplate.opsForValue().get(SMS_CODE_PREFIX + phone);
         if (redisCode == null || !redisCode.equals(dto.getCode())) {
@@ -313,6 +316,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public void adminResetPassword(AdminResetPasswordDto dto) {
+        if ("mock".equals(smsProvider)) demoMode.requireEnabled();
         Staff staff = staffMapper.selectOne(new LambdaQueryWrapper<Staff>().eq(Staff::getUsername, dto.getUsername()));
         if (staff == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "账号不存在");

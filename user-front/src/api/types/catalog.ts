@@ -18,7 +18,7 @@ export interface ProductDetailVO extends ProductVO {
   skuList: SkuVO[];
   carouselImages: string[];
   detailImages: string[];
-  reviewSummary: { totalCount: number; avgRating: number; withImageCount: number; };
+  reviewSummary: import('./review').ReviewSummaryVO;
   isFavorite: boolean;
 }
 export interface SkuVO {

@@ -10,6 +10,8 @@ spring:
       password: ${REDIS_PASSWORD:}
 
 xianguoji:
+  demo:
+    enabled: true
   wechat:
     appid: ${WECHAT_APPID:}
     secret: ${WECHAT_SECRET:}

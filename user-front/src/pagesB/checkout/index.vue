@@ -24,7 +24,7 @@
         >
           <svg-icon name="shipping" :size="48" :color="deliveryType === 1 ? '#2E7D32' : '#BDBDBD'" />
           <text class="label">快递配送</text>
-          <text class="desc">最快次日送达</text>
+          <text class="desc">同城配送</text>
           <view v-if="deliveryType === 1" class="active-tag">已选</view>
         </view>
         <view 
@@ -56,9 +56,9 @@
         <view class="time-info">
           <view class="left">
             <svg-icon name="schedule" :size="32" color="#2E7D32" />
-            <text class="label">立即送达</text>
+            <text class="label">配送时间</text>
           </view>
-          <text class="time">预计 {{ estimatedTime }} 送达</text>
+          <text class="time">以商家确认为准</text>
         </view>
       </view>
       <view v-else class="address-card card">
@@ -138,7 +138,7 @@
         <view class="row">
           <view class="label-with-tag">
             <text class="label">配送费</text>
-            <text v-if="deliveryType === 1" class="free-tag">满额免运费</text>
+            <text v-if="deliveryType === 1 && preview?.deliveryFee != null && Number(preview.deliveryFee) === 0" class="free-tag">免配送费</text>
           </view>
           <view class="value-group">
             <text class="value">¥{{ preview?.deliveryFee || '0.00' }}</text>
@@ -220,8 +220,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { ref, computed, watch } from 'vue';
+import { onShow, onLoad } from '@dcloudio/uni-app';
 import { useAppStore } from '@/stores/app';
 import { orderApi } from '@/api/modules/order';
 import { promoApi } from '@/api/modules/promo';
@@ -266,17 +266,8 @@ const totalDiscount = computed(() => {
   return (d + c).toFixed(2);
 });
 
-const estimatedTime = computed(() => {
-  const now = new Date(Date.now() + 30 * 60 * 1000);
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-});
-
 async function loadPreview() {
   try {
-    const pages = getCurrentPages();
-    const page = pages[pages.length - 1] as any;
-    routeOptions.value = page?.options || {};
-
     // 拼团模式：跳过普通订单预览，构造简化预览
     const gbActivityId = Number(routeOptions.value.groupBuyActivityId || 0);
     const gbInstanceId = Number(routeOptions.value.groupBuyInstanceId || 0);
@@ -369,7 +360,8 @@ async function loadDefaultAddress() {
   }
 }
 
-onMounted(() => {
+onLoad(options => {
+  routeOptions.value = options || {};
   loadPreview();
 });
 
@@ -474,9 +466,7 @@ async function submitOrder() {
       return;
     }
 
-    const pages = getCurrentPages();
-    const page = pages[pages.length - 1] as any;
-    const cartItemIds = page?.options?.cartItemIds?.split(',').map(Number).filter(Boolean) || [];
+    const cartItemIds = routeOptions.value.cartItemIds?.split(',').map(Number).filter(Boolean) || [];
     const result = await orderApi.submit({
       addressId: deliveryType.value === 1 ? preview.value?.address?.id : undefined,
       pickupPointId: deliveryType.value === 2 ? preview.value?.pickupPoint?.id : undefined,

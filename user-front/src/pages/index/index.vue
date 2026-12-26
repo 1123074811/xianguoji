@@ -98,7 +98,7 @@
               <text class="group-buy-name">{{ item.productName }}</text>
               <view class="group-buy-meta">
                 <text class="group-buy-tag">{{ item.groupSize }}人团</text>
-                <text class="group-buy-count">已拼{{ item.totalJoinCount }}件</text>
+                <text class="group-buy-count">{{ item.totalJoinCount }} 人次参团</text>
               </view>
               <view class="group-buy-countdown" v-if="item.endTime">
                 <countdown-flip :end-time="item.endTime" compact />

@@ -6,7 +6,9 @@
       <p class="font-body-md text-body-md text-slate-500 mt-1">这是您今天的水果生意经营概况。</p>
     </header>
 
-    <!-- Metric Bento Grid -->
+    <button v-if="failed" @click="loadDashboard" class="text-error">工作台数据加载失败，点击重试</button>
+    <p v-else-if="!loaded" class="text-slate-500">正在加载工作台…</p>
+    <template v-else>
     <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter mb-stack-lg">
       <!-- Today's Orders -->
       <div class="bg-white p-stack-md border border-outline-variant rounded-xl shadow-sm hover:shadow-md transition-shadow">
@@ -27,7 +29,7 @@
           <span class="material-symbols-outlined text-primary bg-primary/10 p-2 rounded-lg">payments</span>
         </div>
         <div class="flex items-baseline gap-2">
-          <span class="font-h2 text-h2">¥{{ dashboard.todayRevenue ?? '0.00' }}</span>
+          <span class="font-h2 text-h2">¥{{ dashboard.todayRevenue ?? '—' }}</span>
         </div>
         <p class="text-xs text-slate-400 mt-2">仅含已支付订单</p>
       </div>
@@ -65,13 +67,13 @@
       <!-- 7-Day Trend Chart Area -->
       <div class="lg:col-span-2 bg-white border border-outline-variant rounded-xl p-stack-md">
         <div class="flex items-center justify-between mb-stack-lg">
-          <h3 class="font-h3 text-h3">7日订单趋势</h3>
+          <h3 class="font-h3 text-h3">{{ trend.length }}日订单趋势</h3>
           <div class="flex gap-2">
-            <button class="px-3 py-1 text-xs font-label-bold border border-slate-200 rounded-lg hover:bg-slate-50">过去7天</button>
-            <button class="px-3 py-1 text-xs font-label-bold text-slate-400 hover:text-slate-600">过去30天</button>
+            <button v-for="days in [7, 30]" :key="days" @click="changeTrend(days)" :disabled="switching"
+              class="px-3 py-1 text-xs rounded-lg" :class="trend.length === days ? 'border border-slate-200' : 'text-slate-500'">过去{{ days }}天</button>
           </div>
         </div>
-        <!-- Simulated Bar Chart (按真实 7 天订单数渲染) -->
+        <p v-if="trendError" class="text-error">趋势加载失败，请重试</p>
         <div class="h-64 flex items-end justify-between gap-2 px-2 pb-6 border-b border-slate-100">
           <div
             v-for="(day, i) in trendChart"
@@ -83,7 +85,7 @@
           </div>
         </div>
         <div class="flex justify-between mt-2 px-2">
-          <span v-for="(d, i) in trendChart" :key="i" class="text-[10px] text-slate-400 font-bold">{{ d.label }}</span>
+          <span v-for="(d, i) in trendChart" :key="i" v-show="trend.length === 7 || i % 5 === 0 || i === trend.length-1" class="text-[10px] text-slate-400 font-bold">{{ d.label }}</span>
         </div>
       </div>
 
@@ -94,6 +96,7 @@
           <span class="px-2 py-0.5 bg-slate-100 text-slate-600 text-[10px] font-bold rounded">{{ todoItems.length }} 个任务</span>
         </div>
         <div class="space-y-3 flex-1 overflow-y-auto">
+          <p v-if="!todoItems.length" class="text-slate-500">暂无待办事项</p>
           <router-link v-for="task in todoItems" :key="task.title" :to="task.link" class="group flex items-start gap-3 p-3 bg-slate-50 hover:bg-green-50 rounded-lg border border-transparent hover:border-green-100 transition-all cursor-pointer">
             <div class="w-8 h-8 rounded-full flex items-center justify-center shrink-0" :class="task.iconBg">
               <span class="material-symbols-outlined text-sm" :class="task.iconColor">{{ task.icon }}</span>
@@ -114,8 +117,8 @@
       <div class="lg:col-span-2 bg-white border border-outline-variant rounded-xl overflow-hidden">
         <div class="p-stack-md border-b border-slate-100 flex items-center justify-between">
           <h3 class="font-h3 text-h3">热销商品排行榜 Top {{ topProducts.length }}</h3>
-          <button class="text-xs font-label-bold text-primary flex items-center gap-1">
-            查看全部 <span class="material-symbols-outlined text-sm">arrow_forward</span>
+          <button @click="$router.push('/goods')" class="text-xs font-label-bold text-primary flex items-center gap-1">
+            查看商品 <span class="material-symbols-outlined text-sm">arrow_forward</span>
           </button>
         </div>
         <div class="overflow-x-auto">
@@ -125,8 +128,8 @@
                 <th class="px-6 font-table-header text-table-header text-slate-500">排名</th>
                 <th class="px-6 font-table-header text-table-header text-slate-500">商品名称</th>
                 <th class="px-6 font-table-header text-table-header text-slate-500 text-right">销量</th>
-                <th class="px-6 font-table-header text-table-header text-slate-500 text-right">成交额</th>
-                <th class="px-6 font-table-header text-table-header text-slate-500 text-right">趋势</th>
+                <th class="px-6 font-table-header text-table-header text-slate-500 text-right">商品实收</th>
+                <th class="px-6 font-table-header text-table-header text-slate-500 text-right">当前库存</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
@@ -136,15 +139,15 @@
               <tr v-for="(item, i) in topProducts" :key="item.id" class="h-[48px] hover:bg-slate-50 transition-colors">
                 <td class="px-6 text-sm font-black text-slate-400">#{{ String(i + 1).padStart(2, '0') }}</td>
                 <td class="px-6 flex items-center gap-3">
-                  <img v-if="item.mainImage" :src="resolveImageUrl(item.mainImage)" class="w-8 h-8 rounded-lg object-cover shrink-0" alt="" />
+                  <img v-if="item.mainImage" @error="item.mainImage = ''" :src="resolveImageUrl(item.mainImage)" class="w-8 h-8 rounded-lg object-cover shrink-0" alt="" />
                   <div v-else class="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
                     <span class="material-symbols-outlined text-slate-400 text-sm">nutrition</span>
                   </div>
                   <span class="font-label-bold text-slate-800">{{ item.name }}</span>
                 </td>
                 <td class="px-6 text-sm text-right font-medium text-slate-700">{{ item.sales }}</td>
-                <td class="px-6 text-sm text-right font-medium text-slate-700">¥{{ item.minPrice }}</td>
-                <td class="px-6 text-right text-xs text-slate-400">库存 {{ item.totalStock }}</td>
+                <td class="px-6 text-sm text-right font-medium text-slate-700">¥{{ Number(item.revenue).toFixed(2) }}</td>
+                <td class="px-6 text-right text-xs text-slate-400">{{ item.totalStock ?? '—' }}</td>
               </tr>
             </tbody>
           </table>
@@ -170,6 +173,7 @@
         </div>
       </div>
     </section>
+    </template>
   </div>
 </template>
 
@@ -198,15 +202,15 @@ const todo = ref<Partial<TodoVO>>({});
 const statusMap = ref<Record<number, number>>({});
 
 const ORDER_STATUS_LABELS: Record<number, { label: string; color: string }> = {
-  0: { label: '已取消', color: '#94a3b8' },
+  0: { label: '待付款', color: '#94a3b8' },
   1: { label: '待接单', color: '#ba1a1a' },
-  2: { label: '已接单', color: '#ffb68d' },
+  2: { label: '备货中', color: '#ffb68d' },
   3: { label: '配送中', color: '#fbbf24' },
-  4: { label: '已送达', color: '#60a5fa' },
+  4: { label: '待自提', color: '#60a5fa' },
   5: { label: '已完成', color: '#2e7d32' },
-  6: { label: '退款中', color: '#a78bfa' },
-  7: { label: '已退款', color: '#7c3aed' },
-  8: { label: '已拒单', color: '#64748b' },
+  6: { label: '已取消', color: '#a78bfa' },
+  7: { label: '退款中', color: '#7c3aed' },
+  8: { label: '已退款', color: '#64748b' },
 };
 
 const orderStatusList = computed(() =>
@@ -223,7 +227,7 @@ const trendChart = computed(() => {
   return trend.value.map((t) => ({
     label: t.date.slice(5),
     count: t.count,
-    height: `${Math.max(4, Math.round((t.count / max) * 100))}%`,
+    height: `${Math.round((t.count / max) * 100)}%`,
   }));
 });
 
@@ -253,16 +257,26 @@ const todoItems = computed(() => {
       title: `${todo.value.pendingReview} 条评价待回复`, desc: '及时回应可提升口碑', link: '/reviews',
     });
   }
-  if (items.length === 0) {
-    items.push({
-      icon: 'check_circle', iconBg: 'bg-green-100', iconColor: 'text-green-600',
-      title: '今日没有待办事项', desc: '一切正常 ✓', link: '/dashboard',
-    });
-  }
   return items;
 });
 
+const loaded = ref(false);
+const failed = ref(false);
+const switching = ref(false);
+const trendError = ref(false);
+async function changeTrend(days: number) {
+  switching.value = true;
+  try {
+    trend.value = await statApi.orderTrend(days);
+    trendError.value = false;
+  } catch {
+    trendError.value = true;
+  } finally {
+    switching.value = false;
+  }
+}
 async function loadDashboard() {
+  failed.value = false;
   try {
     const [d, t, sMap, tp, td] = await Promise.all([
       statApi.dashboard(),
@@ -276,7 +290,9 @@ async function loadDashboard() {
     statusMap.value = sMap;
     topProducts.value = tp;
     todo.value = td;
+    loaded.value = true;
   } catch (e) {
+    failed.value = true;
     console.warn('加载工作台数据失败', e);
   }
 }

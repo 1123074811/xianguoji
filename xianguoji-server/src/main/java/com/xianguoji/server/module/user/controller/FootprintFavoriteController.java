@@ -40,10 +40,7 @@ public class FootprintFavoriteController {
                 new LambdaQueryWrapper<Footprint>()
                         .eq(Footprint::getUserId, LoginContext.uid())
                         .orderByDesc(Footprint::getViewedAt));
-        var voList = p.getRecords().stream().map(fp -> {
-            Product product = productMapper.selectById(fp.getProductId());
-            return product != null ? toProductVO(product) : null;
-        }).filter(java.util.Objects::nonNull).toList();
+        var voList = products(p.getRecords().stream().map(Footprint::getProductId).toList());
         return R.ok(new PageVO<>(p.getTotal(), voList, page, size));
     }
 
@@ -86,10 +83,7 @@ public class FootprintFavoriteController {
                 new LambdaQueryWrapper<Favorite>()
                         .eq(Favorite::getUserId, LoginContext.uid())
                         .orderByDesc(Favorite::getCreatedAt));
-        var voList = p.getRecords().stream().map(f -> {
-            Product product = productMapper.selectById(f.getProductId());
-            return product != null ? toProductVO(product) : null;
-        }).filter(java.util.Objects::nonNull).toList();
+        var voList = products(p.getRecords().stream().map(Favorite::getProductId).toList());
         return R.ok(new PageVO<>(p.getTotal(), voList, page, size));
     }
 
@@ -118,6 +112,13 @@ public class FootprintFavoriteController {
                 .eq(Favorite::getUserId, LoginContext.uid())
                 .eq(Favorite::getProductId, productId));
         return R.ok();
+    }
+
+    private java.util.List<ProductVO> products(java.util.List<Long> ids) {
+        if (ids.isEmpty()) return java.util.List.of();
+        var rows = productMapper.selectList(ProductMapper.paidProducts().in(Product::getId, ids));
+        var byId = rows.stream().collect(java.util.stream.Collectors.toMap(Product::getId, this::toProductVO));
+        return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
     }
 
     private ProductVO toProductVO(Product p) {

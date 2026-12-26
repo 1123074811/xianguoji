@@ -1,0 +1,7 @@
+Excel before dependency alignment
+com.alibaba.excel.exception.ExcelGenerateException: Can not close IO.
+Caused by: java.lang.NoSuchMethodError: 'void org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream.putArchiveEntry(org.apache.commons.compress.archivers.zip.ZipArchiveEntry)'
+urllib.error.HTTPError: HTTP Error 500:
+
+After alignment
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet

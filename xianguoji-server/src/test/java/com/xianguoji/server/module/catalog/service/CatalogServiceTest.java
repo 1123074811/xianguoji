@@ -128,7 +128,7 @@ class CatalogServiceTest extends AbstractServiceTest {
         void getProductDetail_shouldThrowException_whenProductNotFound() {
             // Arrange
             Long productId = 999L;
-            when(productMapper.selectById(productId)).thenReturn(null);
+            when(productMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
 
             // Act & Assert
             BizException exception = assertThrows(BizException.class, () -> {
@@ -146,10 +146,10 @@ class CatalogServiceTest extends AbstractServiceTest {
             ProductSku sku = createSku(1L, productId, "500g", new BigDecimal("9.90"), 50);
             ProductImage image = createProductImage(1L, productId, "http://test.com/image.jpg", 1);
             
-            when(productMapper.selectById(productId)).thenReturn(product);
+            when(productMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(product);
             when(productSkuMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(sku));
             when(productImageMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(image));
-            when(reviewMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
+            when(reviewMapper.summary(any())).thenReturn(new com.xianguoji.server.module.review.vo.ReviewSummaryVO());
 
             // Act
             ProductDetailVO result = catalogService.getProductDetail(productId);
@@ -170,10 +170,10 @@ class CatalogServiceTest extends AbstractServiceTest {
             Long productId = 1L;
             Product product = createProduct(productId, "Apple", new BigDecimal("9.90"), new BigDecimal("19.90"));
             
-            when(productMapper.selectById(productId)).thenReturn(product);
+            when(productMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(product);
             when(productSkuMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(new ArrayList<>());
             when(productImageMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(new ArrayList<>());
-            when(reviewMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(10L);
+            when(reviewMapper.summary(productId)).thenReturn(new com.xianguoji.server.module.review.vo.ReviewSummaryVO(10,4.2,8,1,1,3));
 
             // Act
             ProductDetailVO result = catalogService.getProductDetail(productId);
@@ -390,16 +390,16 @@ class CatalogServiceTest extends AbstractServiceTest {
         void getProductDetail_shouldCallMapperOnce_perUniqueId() {
             // Arrange
             Product product = createProduct(1L, "Apple", new BigDecimal("9.90"), new BigDecimal("19.90"));
-            when(productMapper.selectById(1L)).thenReturn(product);
+            when(productMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(product);
             when(productSkuMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(new ArrayList<>());
             when(productImageMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(new ArrayList<>());
-            when(reviewMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
+            when(reviewMapper.summary(any())).thenReturn(new com.xianguoji.server.module.review.vo.ReviewSummaryVO());
 
             // Act
             catalogService.getProductDetail(1L);
 
             // Assert - productMapper called exactly once for this id
-            verify(productMapper, times(1)).selectById(1L);
+            verify(productMapper, times(1)).selectOne(any(LambdaQueryWrapper.class));
         }
     }
 

@@ -1,12 +1,9 @@
 package com.xianguoji.server.module.stat.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xianguoji.server.common.annotation.AdminRequired;
 import com.xianguoji.server.common.result.PageVO;
 import com.xianguoji.server.common.result.R;
-import com.xianguoji.server.module.order.entity.Order;
-import com.xianguoji.server.module.order.mapper.OrderMapper;
+import com.xianguoji.server.module.stat.mapper.StatisticsMapper;
 import com.xianguoji.server.module.promo.entity.Coupon;
 import com.xianguoji.server.module.promo.entity.UserCoupon;
 import com.xianguoji.server.module.promo.mapper.CouponMapper;
@@ -31,7 +28,7 @@ import java.util.Map;
 public class CustomerController {
 
     private final UserMapper userMapper;
-    private final OrderMapper orderMapper;
+    private final StatisticsMapper stats;
     private final UserCouponMapper userCouponMapper;
     private final CouponMapper couponMapper;
 
@@ -39,24 +36,15 @@ public class CustomerController {
     @GetMapping("/page")
     public R<PageVO<CustomerVO>> page(@RequestParam(defaultValue = "1") Integer page,
                                        @RequestParam(defaultValue = "20") Integer size) {
-        Page<User> p = userMapper.selectPage(new Page<>(page, size),
-                new LambdaQueryWrapper<User>().orderByDesc(User::getRegisterTime));
-        var voList = p.getRecords().stream().map(u -> {
-            Long orderCount = orderMapper.selectCount(new LambdaQueryWrapper<Order>().eq(Order::getUserId, u.getId()));
-            BigDecimal totalSpend = orderMapper.selectList(new LambdaQueryWrapper<Order>()
-                            .eq(Order::getUserId, u.getId()).eq(Order::getPayStatus, 1))
-                    .stream().map(Order::getPayAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-            Order lastOrder = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
-                    .eq(Order::getUserId, u.getId()).orderByDesc(Order::getCreatedAt).last("LIMIT 1"));
-            return CustomerVO.builder()
-                    .id(u.getId()).nickname(u.getNickname()).avatar(u.getAvatar())
-                    .phone(maskPhone(u.getPhone())).tag(u.getTag())
-                    .orderCount(orderCount).totalSpend(totalSpend)
-                    .lastOrderTime(lastOrder != null ? lastOrder.getCreatedAt() : null)
-                    .registerTime(u.getRegisterTime())
-                    .build();
-        }).toList();
-        return R.ok(new PageVO<>(p.getTotal(), voList, page, size));
+        if (page < 1 || size < 1 || size > 100) return R.fail(4000, "页码应为正数，每页 1 至 100 条");
+        var rows = stats.page((long) (page - 1) * size, size);
+        long total = rows.isEmpty() ? userMapper.selectCount(null) : rows.get(0).total();
+        var customers = rows.stream().map(row -> CustomerVO.builder()
+                .id(row.id()).nickname(row.nickname()).avatar(row.avatar())
+                .phone(maskPhone(row.phone())).tag(row.tag())
+                .orderCount(row.orders()).totalSpend(row.spend() == null ? BigDecimal.ZERO : row.spend())
+                .lastOrderTime(row.latest()).registerTime(row.registered()).build()).toList();
+        return R.ok(new PageVO<>(total, customers, page, size));
     }
 
     @Operation(summary = "客户详情")
@@ -64,14 +52,12 @@ public class CustomerController {
     public R<CustomerVO> detail(@PathVariable Long id) {
         User u = userMapper.selectById(id);
         if (u == null) return R.fail(4040, "用户不存在");
-        Long orderCount = orderMapper.selectCount(new LambdaQueryWrapper<Order>().eq(Order::getUserId, id));
-        BigDecimal totalSpend = orderMapper.selectList(new LambdaQueryWrapper<Order>()
-                        .eq(Order::getUserId, id).eq(Order::getPayStatus, 1))
-                .stream().map(Order::getPayAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        var summary = stats.customer(id);
         return R.ok(CustomerVO.builder()
                 .id(u.getId()).nickname(u.getNickname()).avatar(u.getAvatar())
                 .phone(u.getPhone()).tag(u.getTag())
-                .orderCount(orderCount).totalSpend(totalSpend)
+                .orderCount(summary.orders())
+                .totalSpend(summary.revenue() == null ? BigDecimal.ZERO : summary.revenue())
                 .registerTime(u.getRegisterTime()).build());
     }
 

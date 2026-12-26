@@ -26,7 +26,6 @@
         </div>
         <div class="flex items-baseline gap-2">
           <span class="font-h2 text-h2">{{ stat.value }}</span>
-          <span v-if="stat.change" class="text-xs font-bold" :class="stat.changeColor">{{ stat.change }}</span>
         </div>
         <p class="text-xs text-slate-400 mt-2">{{ stat.desc }}</p>
       </div>
@@ -47,23 +46,23 @@
       <div class="grid grid-cols-2 md:grid-cols-5 gap-gutter">
         <div>
           <div class="text-xs text-slate-500 mb-1">活跃活动</div>
-          <div class="text-lg font-bold">{{ groupBuyStats?.activeActivityCount ?? 0 }}<span class="text-xs text-slate-400 font-normal"> / {{ groupBuyStats?.totalActivity ?? 0 }}</span></div>
+          <div class="text-lg font-bold">{{ groupBuyStats?.activeActivityCount ?? '—' }}<span class="text-xs text-slate-400 font-normal"> / {{ groupBuyStats?.totalActivity ?? '—' }}</span></div>
         </div>
         <div>
           <div class="text-xs text-slate-500 mb-1">进行中团</div>
-          <div class="text-lg font-bold">{{ groupBuyStats?.instanceOngoing ?? 0 }}</div>
+          <div class="text-lg font-bold">{{ groupBuyStats?.instanceOngoing ?? '—' }}</div>
         </div>
         <div>
           <div class="text-xs text-slate-500 mb-1">成团数</div>
-          <div class="text-lg font-bold text-green-600">{{ groupBuyStats?.instanceSuccess ?? 0 }}</div>
+          <div class="text-lg font-bold text-green-600">{{ groupBuyStats?.instanceSuccess ?? '—' }}</div>
         </div>
         <div>
           <div class="text-xs text-slate-500 mb-1">成团率</div>
-          <div class="text-lg font-bold">{{ groupBuyStats?.successRate || '0%' }}</div>
+          <div class="text-lg font-bold">{{ groupBuyStats?.successRate || '—' }}</div>
         </div>
         <div>
           <div class="text-xs text-slate-500 mb-1">拼团营收</div>
-          <div class="text-lg font-bold text-primary">¥{{ groupBuyStats?.revenue ?? 0 }}</div>
+          <div class="text-lg font-bold text-primary">¥{{ groupBuyStats?.revenue ?? '—' }}</div>
         </div>
       </div>
     </div>
@@ -305,6 +304,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElSegmented } from 'element-plus'
+import 'element-plus/es/components/segmented/style/css'
 import { adminPromoApi, type CouponStatsVO, type GroupBuyStatsVO } from '@/api/modules/promo'
 import type { AdminCouponVO, AdminGroupBuyVO } from '@/api/types/promo'
 import Tooltip from '@/components/Tooltip.vue'
@@ -416,10 +416,10 @@ const doDeleteGroupBuy = async (gb: AdminGroupBuyVO) => {
   }
 }
 const stats = computed(() => [
-  { label: '活跃优惠券', value: couponStats.value ? String(couponStats.value.activeCount) : '0', change: '+0 本周', changeColor: 'text-green-600', desc: '正在发放中', icon: 'confirmation_number', iconClass: 'text-primary bg-primary/10' },
-  { label: '累计领取量', value: couponStats.value ? String(couponStats.value.totalReceived) : '0', change: '+0%', changeColor: 'text-green-600', desc: '较上月增长', icon: 'redeem', iconClass: 'text-tertiary bg-tertiary-fixed' },
-  { label: '核销率', value: couponStats.value?.verifyRate || '0%', change: '+0%', changeColor: 'text-green-600', desc: '高于行业均值', icon: 'verified', iconClass: 'text-secondary bg-secondary-fixed' },
-  { label: '带来营收', value: couponStats.value ? `¥${couponStats.value.couponRevenue}` : '¥0', change: '+0%', changeColor: 'text-green-600', desc: '优惠券贡献营收', icon: 'payments', iconClass: 'text-primary bg-primary/10' }
+  { label: '活跃优惠券', value: couponStats.value ? String(couponStats.value.activeCount) : '—', desc: '正在发放中', icon: 'confirmation_number', iconClass: 'text-primary bg-primary/10' },
+  { label: '累计领取量', value: couponStats.value ? String(couponStats.value.totalReceived) : '—', desc: '按实际领券记录统计', icon: 'redeem', iconClass: 'text-tertiary bg-tertiary-fixed' },
+  { label: '核销率', value: couponStats.value?.verifyRate || '—', desc: '已支付未退款用券数 / 领取量', icon: 'verified', iconClass: 'text-secondary bg-secondary-fixed' },
+  { label: '用券订单实付', value: couponStats.value ? `¥${couponStats.value.couponRevenue}` : '—', desc: '含配送费，排除已退款订单', icon: 'payments', iconClass: 'text-primary bg-primary/10' }
 ])
 
 // 标签页配置

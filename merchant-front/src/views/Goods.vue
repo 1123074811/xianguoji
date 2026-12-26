@@ -55,7 +55,7 @@
           <tbody class="divide-y divide-slate-100">
             <tr v-for="product in products" :key="product.id" class="hover:bg-slate-50/80 transition-colors group">
               <td class="px-3 py-3">
-                <img v-if="product.mainImage" :src="resolveImageUrl(product.mainImage)" class="w-12 h-12 rounded object-cover" alt="" />
+                <img v-if="product.mainImage" @error="product.mainImage = ''" :src="resolveImageUrl(product.mainImage)" class="w-12 h-12 rounded object-cover" alt="" />
                 <div v-else class="w-12 h-12 rounded bg-slate-100 border border-slate-200 flex items-center justify-center">
                   <span class="material-symbols-outlined text-slate-400">nutrition</span>
                 </div>
@@ -63,7 +63,7 @@
               <td class="px-3 py-3">
                 <div class="font-label-bold text-on-surface flex items-center gap-2">
                   {{ product.name }}
-                  <Tooltip v-if="product.totalStock < 50" :text="`库存不足，当前仅 ${product.totalStock} 件，建议尽快补货`">
+                  <Tooltip v-if="isLowStock(product)" :text="`库存不足，当前仅 ${product.totalStock} 件，建议尽快补货`">
                     <span class="material-symbols-outlined text-error text-[16px] cursor-help">warning</span>
                   </Tooltip>
                 </div>
@@ -71,7 +71,7 @@
                 <div v-if="product.subtitle" class="text-xs text-slate-500">{{ product.subtitle }}</div>
               </td>
               <td class="px-3 py-3 text-body-md font-label-bold text-on-surface">¥{{ product.minPrice }}<span v-if="product.maxPrice !== product.minPrice"> ~ ¥{{ product.maxPrice }}</span></td>
-              <td class="px-3 py-3 text-body-md" :class="product.totalStock < 50 ? 'text-error font-bold' : 'text-slate-600'">{{ product.totalStock }} 件</td>
+              <td class="px-3 py-3 text-body-md" :class="isLowStock(product) ? 'text-error font-bold' : 'text-slate-600'">{{ product.totalStock }} 件</td>
               <td class="px-3 py-3 text-body-md text-slate-600">{{ product.sales }}</td>
               <td class="px-3 py-3">
                 <template v-if="product.status === 3">
@@ -166,6 +166,9 @@ const keyword = ref('');
 const categoryId = ref(0);
 const categories = ref<AdminCategoryVO[]>([]);
 const products = ref<AdminProductVO[]>([]);
+function isLowStock(product: AdminProductVO) {
+  return product.status === 1 && product.stockWarnThreshold != null && product.totalStock <= product.stockWarnThreshold;
+}
 const total = ref(0);
 const page = ref(1);
 const size = ref(20);

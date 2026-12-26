@@ -166,7 +166,7 @@
             <div>
               <label class="block text-xs font-bold text-slate-500 mb-1">拼团折扣 (%)</label>
               <input class="w-full border border-slate-200 rounded-lg px-4 py-2 text-sm outline-none" type="number" v-model.number="groupBuy.discountPercent" min="1" max="99" />
-              <p class="text-[10px] text-slate-400 mt-1">基于默认SKU销售价计算，预计拼团价 ¥{{ computedGroupPrice }}</p>
+              <p class="text-[10px] text-slate-400 mt-1">基于默认SKU销售价计算，拼团价 ¥{{ computedGroupPrice }}</p>
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-500 mb-1">单团有效期（小时）</label>
@@ -292,7 +292,7 @@
                     <span v-if="previewHasGroupBuy" class="text-[9px] text-slate-400 line-through ml-1">¥{{ previewPrice }}</span>
                     <span v-else-if="previewOriginalPrice" class="text-[9px] text-slate-400 line-through ml-1">¥{{ previewOriginalPrice }}</span>
                     </div>
-                    <div class="text-[9px] text-slate-400 shrink-0">{{ previewHasGroupBuy ? `${groupBuy.groupSize}人成团` : '月销 0+' }}</div>
+                    <div class="text-[9px] text-slate-400 shrink-0">{{ previewHasGroupBuy ? `${groupBuy.groupSize}人成团` : `已售 ${paidSales} 件` }}</div>
                   </div>
                 </div>
                 <!-- Title -->
@@ -322,25 +322,9 @@
                     <span class="text-[9px] text-slate-600">支持自提</span>
                   </div>
                 </div>
-                <!-- Reviews -->
-                <div class="bg-white px-4 py-3 border-b border-slate-100">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-[10px] font-bold text-slate-800">用户评价 (1)</span>
-                    <div class="flex items-center gap-0.5 text-[9px] text-slate-500">
-                      <span class="text-amber-500">★</span>
-                      <span>满意度 100%</span>
-                    </div>
-                  </div>
-                  <div class="rounded-lg bg-[#fcf9f8] px-3 py-2">
-                    <div class="flex items-center justify-between mb-1">
-                      <div class="flex items-center gap-1.5">
-                        <div class="w-5 h-5 rounded-full bg-green-100 text-green-700 text-[9px] font-bold flex items-center justify-center">鲜</div>
-                        <span class="text-[9px] font-semibold text-slate-700">鲜果达人</span>
-                      </div>
-                      <span class="text-[8px] text-slate-400">刚刚</span>
-                    </div>
-                    <p class="text-[9px] text-slate-600 leading-relaxed line-clamp-2">果子很新鲜，包装也很完整，口感清甜多汁，会继续回购。</p>
-                  </div>
+                <div v-if="summary" class="bg-white px-4 py-3 border-b border-slate-100 text-xs">
+                  用户评价 ({{ summary.totalCount }})
+                  <span v-if="summary.avgRating != null"> · 均分 {{ summary.avgRating }}</span>
                 </div>
                 <!-- Description -->
                 <div v-if="form.description" class="px-4 py-3">
@@ -409,6 +393,8 @@ const route = useRoute()
 const router = useRouter()
 
 const isEdit = computed(() => !!route.params.id)
+const paidSales = ref(0)
+const summary = ref<AdminProductDetailVO['reviewSummary']>()
 const productId = computed(() => Number(route.params.id) || 0)
 const loading = ref(false)
 const saving = ref(false)
@@ -497,7 +483,7 @@ const healthTip = computed(() => {
   if (carouselImages.value.length === 0) missing.push('轮播图')
   if (!skuList.value.some(s => s.specName && s.price)) missing.push('规格价格')
   if (!form.value.description) missing.push('商品描述')
-  if (missing.length === 0) return '商品信息完善，搜索可见度已最大化！'
+  if (missing.length === 0) return '商品信息已填写完整'
   return `补充${missing.slice(0, 2).join('、')}可提升搜索可见度`
 })
 
@@ -547,6 +533,8 @@ async function loadProduct() {
   loading.value = true
   try {
     const data: AdminProductDetailVO = await adminCatalogApi.productDetail(productId.value)
+    paidSales.value = data.sales
+    summary.value = data.reviewSummary
     form.value.name = data.name
     form.value.subtitle = data.subtitle
     form.value.categoryId = data.categoryId

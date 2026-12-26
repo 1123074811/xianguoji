@@ -50,6 +50,7 @@ export interface OrderVO {
   orderNo: string;
   status: number;
   payStatus: number;
+  payMethod?: string;
   deliveryType: 1 | 2;
   deliveryTime?: string;
   consignee?: string;

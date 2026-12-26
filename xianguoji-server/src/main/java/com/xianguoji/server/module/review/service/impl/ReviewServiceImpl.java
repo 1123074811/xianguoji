@@ -38,13 +38,13 @@ public class ReviewServiceImpl implements ReviewService {
                 new LambdaQueryWrapper<OrderItem>()
                         .eq(OrderItem::getIsReviewed, 0)
                         .inSql(OrderItem::getOrderId,
-                                "SELECT id FROM `order` WHERE user_id = " + uid + " AND status = 5"));
+                                "SELECT id FROM `order` WHERE user_id = " + uid + " AND status = 5 AND pay_status = 1"));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void submitReview(Long uid, ReviewAddDto dto) {
-        OrderItem oi = orderItemMapper.selectById(dto.getOrderItemId());
+        OrderItem oi = orderItemMapper.lockForReview(dto.getOrderItemId(), dto.getOrderId(), uid);
         if (oi == null) throw new BizException(ResultCode.NOT_FOUND, "订单项不存在");
         if (oi.getIsReviewed() == 1) throw new BizException(ResultCode.BIZ_ERROR, "已评价");
 
@@ -85,8 +85,7 @@ public class ReviewServiceImpl implements ReviewService {
         wrapper.orderByDesc(Review::getCreatedAt);
 
         Page<Review> p = reviewMapper.selectPage(new Page<>(page, size), wrapper);
-        List<ReviewVO> voList = p.getRecords().stream().map(this::toReviewVO).toList();
-        return new PageVO<>(p.getTotal(), voList, page, size);
+        return reviewPage(p, page, size);
     }
 
     @Override
@@ -95,32 +94,12 @@ public class ReviewServiceImpl implements ReviewService {
                 .eq(Review::getUserId, uid)
                 .orderByDesc(Review::getCreatedAt);
         Page<Review> p = reviewMapper.selectPage(new Page<>(page, size), wrapper);
-        List<ReviewVO> voList = p.getRecords().stream().map(this::toReviewVO).toList();
-        return new PageVO<>(p.getTotal(), voList, page, size);
+        return reviewPage(p, page, size);
     }
 
     @Override
     public ReviewSummaryVO getReviewSummary(Long productId) {
-        Long total = reviewMapper.selectCount(
-                new LambdaQueryWrapper<Review>().eq(Review::getProductId, productId).eq(Review::getIsHidden, 0));
-        Long good = reviewMapper.selectCount(
-                new LambdaQueryWrapper<Review>().eq(Review::getProductId, productId).eq(Review::getIsHidden, 0).ge(Review::getRating, 4));
-        Long middle = reviewMapper.selectCount(
-                new LambdaQueryWrapper<Review>().eq(Review::getProductId, productId).eq(Review::getIsHidden, 0).eq(Review::getRating, 3));
-        Long bad = reviewMapper.selectCount(
-                new LambdaQueryWrapper<Review>().eq(Review::getProductId, productId).eq(Review::getIsHidden, 0).le(Review::getRating, 2));
-        Long withImage = reviewMapper.selectCount(
-                new LambdaQueryWrapper<Review>().eq(Review::getProductId, productId).eq(Review::getIsHidden, 0)
-                        .isNotNull(Review::getImages).apply("JSON_LENGTH(images) > 0"));
-
-        return ReviewSummaryVO.builder()
-                .totalCount(total)
-                .avgRating(null) // TODO: 聚合查询
-                .goodCount(good)
-                .middleCount(middle)
-                .badCount(bad)
-                .withImageCount(withImage)
-                .build();
+        return reviewMapper.summary(productId);
     }
 
     @Override
@@ -132,8 +111,7 @@ public class ReviewServiceImpl implements ReviewService {
         wrapper.orderByDesc(Review::getCreatedAt);
 
         Page<Review> p = reviewMapper.selectPage(new Page<>(page, size), wrapper);
-        List<ReviewVO> voList = p.getRecords().stream().map(this::toReviewVO).toList();
-        return new PageVO<>(p.getTotal(), voList, page, size);
+        return reviewPage(p, page, size);
     }
 
     @Override
@@ -153,21 +131,23 @@ public class ReviewServiceImpl implements ReviewService {
         reviewMapper.updateById(review);
     }
 
-    private ReviewVO toReviewVO(Review r) {
-        String userName = "匿名用户";
-        String userAvatar = "";
-        if (r.getIsAnonymous() == 0) {
-            User user = userMapper.selectById(r.getUserId());
-            if (user != null) {
-                userName = user.getNickname();
-                userAvatar = user.getAvatar();
-            }
-        }
+    private PageVO<ReviewVO> reviewPage(Page<Review> result, int page, int size) {
+        var ids = result.getRecords().stream().filter(r -> Integer.valueOf(0).equals(r.getIsAnonymous()))
+                .map(Review::getUserId).distinct().toList();
+        java.util.Map<Long,User> users = ids.isEmpty() ? java.util.Map.of() :
+                userMapper.selectList(new LambdaQueryWrapper<User>().select(User::getId, User::getNickname, User::getAvatar)
+                        .in(User::getId, ids)).stream().collect(java.util.stream.Collectors.toMap(User::getId, u -> u));
+        var rows = result.getRecords().stream().map(r -> toReviewVO(r, users.get(r.getUserId()))).toList();
+        return new PageVO<>(result.getTotal(), rows, page, size);
+    }
+
+    private ReviewVO toReviewVO(Review r, User user) {
+        boolean anonymous = !Integer.valueOf(0).equals(r.getIsAnonymous()) || user == null;
         return ReviewVO.builder()
                 .id(r.getId())
                 .productId(r.getProductId())
-                .userName(userName)
-                .userAvatar(userAvatar)
+                .userName(anonymous ? "匿名用户" : user.getNickname())
+                .userAvatar(anonymous ? "" : user.getAvatar())
                 .rating(r.getRating())
                 .freshnessRating(r.getFreshnessRating())
                 .valueRating(r.getValueRating())

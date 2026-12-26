@@ -24,6 +24,8 @@
         <hutool.version>5.8.27</hutool.version>
         <jjwt.version>0.12.5</jjwt.version>
         <knife4j.version>4.5.0</knife4j.version>
+        <commons-lang3.version>3.19.0</commons-lang3.version>
+        <commons-codec.version>1.19.0</commons-codec.version>
         <easyexcel.version>4.0.2</easyexcel.version>
         <okhttp.version>4.12.0</okhttp.version>
     </properties>
@@ -126,6 +128,12 @@
             <version>${knife4j.version}</version>
         </dependency>
 
+        <!-- 显式对齐 Excel 写入时 POI 使用的 ZIP 接口，避免间接依赖引入 1.24.0。 -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-compress</artifactId>
+            <version>1.28.0</version>
+        </dependency>
         <!-- EasyExcel -->
         <dependency>
             <groupId>com.alibaba</groupId>

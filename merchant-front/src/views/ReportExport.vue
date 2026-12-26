@@ -38,20 +38,10 @@
           <select class="w-full px-4 py-2.5 bg-slate-50 border border-outline-variant rounded-lg focus:ring-primary focus:border-primary outline-none text-sm" v-model="format">
             <option value="xlsx">Excel (.xlsx)</option>
             <option value="csv">CSV (.csv)</option>
-            <option value="pdf">PDF (.pdf)</option>
           </select>
         </div>
       </div>
-      <div class="mt-stack-md flex items-center gap-3">
-        <label class="flex items-center gap-2 cursor-pointer">
-          <input class="rounded border-outline-variant text-primary focus:ring-primary" type="checkbox" v-model="includeCharts" />
-          <span class="text-sm text-slate-600">包含图表</span>
-        </label>
-        <label class="flex items-center gap-2 cursor-pointer">
-          <input class="rounded border-outline-variant text-primary focus:ring-primary" type="checkbox" v-model="detailedMode" />
-          <span class="text-sm text-slate-600">详细模式（含子分类）</span>
-        </label>
-      </div>
+      <p class="mt-stack-md text-xs text-slate-500">库存为导出时的在售商品快照。历史报表按原条件重新生成，数据可能随退款等操作变化。</p>
       <div class="mt-stack-lg flex gap-3 items-center">
         <button @click="generateReport" :disabled="generating" class="px-8 py-2.5 bg-primary text-white rounded-lg font-label-bold shadow-md hover:bg-primary/90 active:scale-95 transition-all flex items-center gap-2 disabled:opacity-50">
           <span class="material-symbols-outlined text-lg">download</span>
@@ -76,7 +66,7 @@
             </div>
           </div>
           <div class="flex items-center justify-between text-xs text-slate-400">
-            <span>{{ tpl.format }}</span>
+            <span>{{ format === 'csv' ? 'CSV' : 'Excel' }}</span>
             <span class="material-symbols-outlined text-sm group-hover:text-primary transition-colors">arrow_forward</span>
           </div>
         </div>
@@ -87,7 +77,7 @@
     <div class="bg-white border border-outline-variant rounded-xl overflow-hidden shadow-sm">
       <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
         <h3 class="font-h3 text-h3">历史报表记录</h3>
-        <span class="text-xs text-slate-400">保留最近 90 天</span>
+
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse">
@@ -151,15 +141,13 @@ import Popconfirm from '@/components/Popconfirm.vue'
 function todayStr(offset = 0) {
   const d = new Date()
   d.setDate(d.getDate() + offset)
-  return d.toISOString().slice(0, 10)
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
 }
 
 const reportType = ref('sales')
-const startDate = ref(todayStr(-30))
+const startDate = ref(todayStr(-29))
 const endDate = ref(todayStr())
 const format = ref('xlsx')
-const includeCharts = ref(true)
-const detailedMode = ref(false)
 
 const generating = ref(false)
 const generateMsg = ref('')
@@ -167,12 +155,11 @@ const generateMsgClass = ref('text-slate-500')
 const recentReports = ref<ReportExportRecordVO[]>([])
 
 const templates = [
-  { name: '日销售汇总', desc: '每日销售数据一览', icon: 'today', iconBg: 'bg-primary/10', iconColor: 'text-primary', type: 'sales', format: 'Excel' },
-  { name: '周库存快照', desc: '每周库存变动追踪', icon: 'inventory', iconBg: 'bg-amber-50', iconColor: 'text-amber-600', type: 'inventory', format: 'Excel' },
-  { name: '月度财务报表', desc: '收入/支出/利润汇总', icon: 'account_balance', iconBg: 'bg-green-50', iconColor: 'text-green-700', type: 'finance', format: 'Excel' },
-  { name: '客户增长报告', desc: '新增/活跃/流失分析', icon: 'group_add', iconBg: 'bg-blue-50', iconColor: 'text-blue-600', type: 'customer', format: 'Excel' },
-  { name: '配送效率报告', desc: '配送时效与覆盖率', icon: 'local_shipping', iconBg: 'bg-purple-50', iconColor: 'text-purple-600', type: 'delivery', format: 'Excel' },
-  { name: '全维度经营报表', desc: '综合经营数据总览', icon: 'dashboard', iconBg: 'bg-primary/10', iconColor: 'text-primary', type: 'sales', format: 'Excel' }
+  { name: '订单明细', desc: '下单时间、金额及支付状态', icon: 'today', iconBg: 'bg-primary/10', iconColor: 'text-primary', type: 'sales' },
+  { name: '当前库存快照', desc: '在售商品库存及累计已售件数', icon: 'inventory', iconBg: 'bg-amber-50', iconColor: 'text-amber-600', type: 'inventory' },
+  { name: '实收明细', desc: '按支付时间列出未退款订单', icon: 'account_balance', iconBg: 'bg-green-50', iconColor: 'text-green-700', type: 'finance' },
+  { name: '新增客户', desc: '按注册时间列出客户信息', icon: 'group_add', iconBg: 'bg-blue-50', iconColor: 'text-blue-600', type: 'customer' },
+  { name: '配送明细', desc: '配送方式、发货与完成时间', icon: 'local_shipping', iconBg: 'bg-purple-50', iconColor: 'text-purple-600', type: 'delivery' },
 ]
 
 const typeLabelMap: Record<string, string> = {
@@ -238,12 +225,10 @@ async function generateReport() {
       reportType: reportType.value,
       startDate: startDate.value,
       endDate: endDate.value,
-      format: format.value === 'pdf' ? 'xlsx' : format.value,
-      includeCharts: includeCharts.value,
-      detailedMode: detailedMode.value,
+      format: format.value,
     })
     triggerDownload(blob, suggestedFileName())
-    generateMsg.value = format.value === 'pdf' ? '已使用 XLSX 格式（PDF 暂未支持）' : '导出成功'
+    generateMsg.value = '导出成功'
     generateMsgClass.value = 'text-primary'
     await loadHistory()
   } catch (e: any) {

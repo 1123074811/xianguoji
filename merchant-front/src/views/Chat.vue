@@ -148,6 +148,8 @@
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElBadge, ElImageViewer } from 'element-plus'
+import 'element-plus/es/components/badge/style/css'
+import 'element-plus/es/components/image-viewer/style/css'
 import { adminChatApi } from '@/api/modules/chat'
 import type { ChatUserVO, ChatMessageVO } from '@/api/types/chat'
 import { useAdminStore } from '@/stores/admin'

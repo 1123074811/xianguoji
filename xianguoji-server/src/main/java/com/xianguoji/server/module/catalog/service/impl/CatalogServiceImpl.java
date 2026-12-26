@@ -10,7 +10,6 @@ import com.xianguoji.server.module.catalog.entity.*;
 import com.xianguoji.server.module.catalog.mapper.*;
 import com.xianguoji.server.module.catalog.service.CatalogService;
 import com.xianguoji.server.module.catalog.vo.*;
-import com.xianguoji.server.module.review.entity.Review;
 import com.xianguoji.server.module.review.mapper.ReviewMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -38,7 +37,8 @@ public class CatalogServiceImpl implements CatalogService {
     @Cacheable(value = "category", key = "'tree'")
     public List<CategoryTreeVO> getCategoryTree() {
         List<Category> all = categoryMapper.selectList(
-                new LambdaQueryWrapper<Category>().eq(Category::getStatus, 1).orderByAsc(Category::getSort));
+                new LambdaQueryWrapper<Category>().eq(Category::getStatus, 1).orderByAsc(Category::getSort))
+                .stream().filter(c -> Integer.valueOf(1).equals(c.getStatus())).toList();
         Map<Long, List<Category>> childrenMap = all.stream()
                 .filter(c -> c.getParentId() != 0)
                 .collect(Collectors.groupingBy(Category::getParentId));
@@ -91,7 +91,7 @@ public class CatalogServiceImpl implements CatalogService {
 
     @Override
     public PageVO<ProductVO> getProductPage(ProductQry qry) {
-        LambdaQueryWrapper<Product> wrapper = new LambdaQueryWrapper<Product>()
+        LambdaQueryWrapper<Product> wrapper = ProductMapper.paidProducts()
                 .eq(Product::getStatus, 1);
 
         if (qry.getCategoryId() != null) {
@@ -138,10 +138,9 @@ public class CatalogServiceImpl implements CatalogService {
     }
 
     @Override
-    @Cacheable(value = "recommend", key = "'list'")
     public List<ProductVO> getRecommendProducts() {
         List<Product> list = productMapper.selectList(
-                new LambdaQueryWrapper<Product>()
+                ProductMapper.paidProducts()
                         .eq(Product::getStatus, 1)
                         .eq(Product::getIsRecommend, 1)
                         .orderByDesc(Product::getCreatedAt)
@@ -150,10 +149,8 @@ public class CatalogServiceImpl implements CatalogService {
     }
 
     @Override
-    @Cacheable(value = "product", key = "#id")
     public ProductDetailVO getProductDetail(Long id) {
-        // 注：UV 记录由 Controller 在缓存外完成（缓存命中时不进入此方法）
-        Product product = productMapper.selectById(id);
+        Product product = productMapper.selectOne(ProductMapper.paidProducts().eq(Product::getId, id));
         if (product == null || product.getStatus() == 3) throw new BizException(ResultCode.NOT_FOUND, "商品不存在");
 
         List<ProductSku> skuList = productSkuMapper.selectList(
@@ -171,19 +168,6 @@ public class CatalogServiceImpl implements CatalogService {
                 .filter(i -> i.getType() == 1).map(ProductImage::getUrl).collect(Collectors.toCollection(ArrayList::new));
         List<String> detailImages = images.stream()
                 .filter(i -> i.getType() == 2).map(ProductImage::getUrl).collect(Collectors.toCollection(ArrayList::new));
-
-        // 评价摘要
-        Long reviewCount = reviewMapper.selectCount(
-                new LambdaQueryWrapper<Review>().eq(Review::getProductId, id).eq(Review::getIsHidden, 0));
-        Long withImageCount = reviewMapper.selectCount(
-                new LambdaQueryWrapper<Review>().eq(Review::getProductId, id).eq(Review::getIsHidden, 0)
-                        .isNotNull(Review::getImages).apply("JSON_LENGTH(images) > 0"));
-
-        ProductDetailVO.ReviewSummaryVO reviewSummary = ProductDetailVO.ReviewSummaryVO.builder()
-                .totalCount(reviewCount)
-                .avgRating(null) // TODO: 需要聚合查询
-                .withImageCount(withImageCount)
-                .build();
 
         return ProductDetailVO.builder()
                 .id(product.getId())
@@ -210,7 +194,7 @@ public class CatalogServiceImpl implements CatalogService {
                         .build()).collect(Collectors.toCollection(ArrayList::new)))
                 .carouselImages(carouselImages)
                 .detailImages(detailImages)
-                .reviewSummary(reviewSummary)
+                .reviewSummary(reviewMapper.summary(id))
                 .build();
     }
 

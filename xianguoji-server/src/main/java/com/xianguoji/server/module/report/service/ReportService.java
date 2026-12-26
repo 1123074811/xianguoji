@@ -50,7 +50,8 @@ public class ReportService {
                     r.put("订单号", o.getOrderNo());
                     r.put("用户ID", o.getUserId());
                     r.put("商品金额", o.getGoodsAmount());
-                    r.put("优惠金额", o.getCouponAmount());
+                    r.put("优惠金额", java.util.Objects.requireNonNullElse(o.getCouponAmount(), java.math.BigDecimal.ZERO)
+                            .add(java.util.Objects.requireNonNullElse(o.getDiscountAmount(), java.math.BigDecimal.ZERO)));
                     r.put("配送费", o.getDeliveryFee());
                     r.put("应付", o.getPayAmount());
                     r.put("支付状态", o.getPayStatus());
@@ -61,7 +62,7 @@ public class ReportService {
                 break;
             }
             case "inventory": {
-                List<Product> list = productMapper.selectList(new LambdaQueryWrapper<Product>()
+                List<Product> list = productMapper.selectList(ProductMapper.paidProducts()
                         .eq(Product::getStatus, 1));
                 for (Product p : list) {
                     Map<String, Object> r = new LinkedHashMap<>();
@@ -105,7 +106,7 @@ public class ReportService {
                     r.put("收货电话", o.getConsigneePhone());
                     r.put("收货地址", o.getConsigneeAddress());
                     r.put("配送员", o.getCourierName());
-                    r.put("送达时间", o.getDeliveredAt());
+                    r.put("发货时间", o.getDeliveredAt());
                     r.put("完成时间", o.getFinishedAt());
                     rows.add(r);
                 }
@@ -123,7 +124,8 @@ public class ReportService {
                     r.put("交易号", o.getPayTradeNo());
                     r.put("应付", o.getPayAmount());
                     r.put("商品金额", o.getGoodsAmount());
-                    r.put("优惠金额", o.getCouponAmount());
+                    r.put("优惠金额", java.util.Objects.requireNonNullElse(o.getCouponAmount(), java.math.BigDecimal.ZERO)
+                            .add(java.util.Objects.requireNonNullElse(o.getDiscountAmount(), java.math.BigDecimal.ZERO)));
                     r.put("支付时间", o.getPayTime());
                     rows.add(r);
                 }

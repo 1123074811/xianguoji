@@ -3,7 +3,7 @@ import type { PageVO } from '@/api/types/common';
 import type { AdminReviewVO } from '@/api/types/review';
 
 export const adminReviewApi = {
-  /** filter: 'all'|'pending_reply'|'with_image'|'low_rating'，对齐后端 reviewService.adminReviewPage */
+  /** filter: 'all'|'pendingReply'|'withImage'|'bad'，对齐后端 reviewService.adminReviewPage */
   page: (params: { page?: number; size?: number; filter?: string }) =>
     request<PageVO<AdminReviewVO>>({ url: '/api/admin/review/page', params }),
 

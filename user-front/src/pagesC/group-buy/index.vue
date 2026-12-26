@@ -62,7 +62,7 @@
                 <text class="name">{{ item.productName }}</text>
                 <view class="tags">
                   <text class="tag">{{ item.groupSize }}人团</text>
-                  <text class="sales">已拼 {{ item.totalJoinCount }} 件 · 已成 {{ item.successCount }} 团</text>
+                  <text class="sales">{{ item.totalJoinCount }} 人次参团 · 已成 {{ item.successCount }} 团</text>
                 </view>
                 <view class="activity-row" v-if="item.endTime">
                   <countdown-flip :end-time="item.endTime" compact />
@@ -72,7 +72,7 @@
               <view class="bottom">
                 <view class="price-box">
                   <text class="price">¥{{ item.groupPrice }}</text>
-                  <text class="original">¥{{ item.originalPrice }}</text>
+                  <text v-if="item.originalPrice != null" class="original">¥{{ item.originalPrice }}</text>
                 </view>
                 <button class="join-btn" @tap="goGroupDetail(item)">去开团</button>
               </view>

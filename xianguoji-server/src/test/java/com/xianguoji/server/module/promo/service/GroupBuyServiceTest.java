@@ -97,6 +97,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             var page = new com.baomidou.mybatisplus.extension.plugins.pagination.Page<GroupBuyActivity>(1, 20);
             page.setRecords(List.of(activity));
             page.setTotal(1);
+            when(activityMapper.details(List.of(1L))).thenReturn(List.of(GroupBuyActivityVO.builder().id(1L).build()));
             
             when(activityMapper.selectPage(any(), any(LambdaQueryWrapper.class))).thenReturn(page);
 
@@ -434,12 +435,8 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             // Arrange
             Long productId = 1L;
             GroupBuyActivity activity = createGroupBuyActivity(1L, 1L, 1L, 2, new BigDecimal("9.90"));
-            Product product = createProduct(1L, "Apple");
-            ProductSku sku = createProductSku(1L, 1L, "500g", new BigDecimal("9.90"), 100);
-            
             when(activityMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(activity);
-            when(productMapper.selectById(1L)).thenReturn(product);
-            when(skuMapper.selectById(1L)).thenReturn(sku);
+            when(activityMapper.details(List.of(1L))).thenReturn(List.of(GroupBuyActivityVO.builder().productId(1L).build()));
 
             // Act
             GroupBuyActivityVO result = groupBuyService.getActivityByProduct(productId);
@@ -472,22 +469,8 @@ class GroupBuyServiceTest extends AbstractServiceTest {
         @DisplayName("TC-UT-PROMO-GB-017: Should return statistics")
         void getStats_shouldReturnStats_success() {
             // Arrange
-            GroupBuyActivity activity = createGroupBuyActivity(1L, 1L, 1L, 2, new BigDecimal("9.90"));
-            activity.setStatus(1);
-            activity.setTotalJoinCount(10);
-            activity.setSuccessCount(5);
-            
-            GroupBuyInstance instance1 = createGroupBuyInstance(1L, 1L, 1L, 2, 2);
-            instance1.setStatus(2); // Success
-            GroupBuyInstance instance2 = createGroupBuyInstance(2L, 1L, 1L, 2, 1);
-            instance2.setStatus(1); // Ongoing
-            GroupBuyInstance instance3 = createGroupBuyInstance(3L, 1L, 1L, 2, 0);
-            instance3.setStatus(3); // Failed
-            
-            when(activityMapper.selectList(null)).thenReturn(List.of(activity));
-            when(instanceMapper.selectCount(null)).thenReturn(3L);
-            when(instanceMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(1L, 1L, 1L);
-            when(instanceMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(instance1));
+            when(instanceMapper.summary()).thenReturn(new GroupBuyInstanceMapper.Summary(
+                    1,1,3,1,1,1,10,new BigDecimal("16.31")));
 
             // Act
             Map<String, Object> result = groupBuyService.getStats();
@@ -497,6 +480,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             assertTrue(result.containsKey("activeActivityCount"));
             assertTrue(result.containsKey("instanceTotal"));
             assertTrue(result.containsKey("successRate"));
+            assertEquals(new BigDecimal("16.31"), result.get("revenue"));
         }
     }
 

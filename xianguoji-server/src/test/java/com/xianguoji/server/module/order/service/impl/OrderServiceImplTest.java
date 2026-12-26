@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
-import com.xianguoji.server.common.cache.SalesRankService;
 import com.xianguoji.server.common.config.MyBatisPlusConfig;
 import com.xianguoji.server.common.event.listener.*;
 import com.xianguoji.server.common.exception.BizException;
@@ -56,8 +55,11 @@ class OrderServiceImplTest {
     @EnableTransactionManagement
     @EnableAsync
     @MapperScan(basePackages = "com.xianguoji.server.module", annotationClass = Mapper.class)
-    @Import({OrderServiceImpl.class, GroupBuyServiceImpl.class, OrderCreatedListener.class, OrderPaidListener.class, OrderCancelledListener.class})
+    @Import({OrderServiceImpl.class, GroupBuyServiceImpl.class, OrderPaidListener.class})
     static class Config {
+        @Bean com.xianguoji.server.common.config.DemoMode demoMode() {
+            return new com.xianguoji.server.common.config.DemoMode(true);
+        }
         @Bean DataSource dataSource() {
             return new DriverManagerDataSource("jdbc:h2:mem:order_lifecycle;MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000;NON_KEYWORDS=USER", "sa", "");
         }
@@ -77,7 +79,6 @@ class OrderServiceImplTest {
         @Bean JdbcTemplate jdbc(DataSource ds) { return new JdbcTemplate(ds); }
         @Bean PromoService promo() { return mock(PromoService.class); }
         @Bean WsNotificationService notifications() { return mock(WsNotificationService.class); }
-        @Bean SalesRankService sales() { return mock(SalesRankService.class); }
         @Bean StockRedisHelper stock() { return spy(new StockRedisHelper(mock(StringRedisTemplate.class))); }
         @Bean TaskExecutor taskExecutor() { return new SyncTaskExecutor(); }
     }
@@ -88,7 +89,7 @@ class OrderServiceImplTest {
     @Autowired StockRedisHelper stock;
     @Autowired PromoService promo;
     @Autowired WsNotificationService notifications;
-    @Autowired SalesRankService sales;
+    @Autowired com.xianguoji.server.module.catalog.mapper.ProductMapper products;
     @Autowired PlatformTransactionManager transactionManager;
     private final AtomicInteger redisStock = new AtomicInteger();
 
@@ -107,7 +108,7 @@ class OrderServiceImplTest {
             jdbc.execute(ddl.append(")").toString());
             jdbc.update("DELETE FROM " + table.getTableName());
         }
-        reset(stock, promo, notifications, sales);
+        reset(stock, promo, notifications);
         redisStock.set(10);
         doAnswer(inv -> redisStock.get()).when(stock).getStock(1L);
         doAnswer(inv -> {
@@ -184,19 +185,24 @@ class OrderServiceImplTest {
         assertNull(jdbc.queryForObject("SELECT order_id FROM user_coupon WHERE id=1", Long.class));
     }
 
+    private int paidSales() {
+        return products.selectOne(com.xianguoji.server.module.catalog.mapper.ProductMapper.paidProducts()).getSales();
+    }
+
     @Test void submissionLogsPendingPaymentAndNotifiesOnlyOnceAfterPayment() {
         String no = orders.submit(1L, submitDto());
         assertEquals(0, orderStatus());
         assertEquals(0, number("SELECT to_status FROM order_status_log"));
         assertEquals(new BigDecimal("17.00"), jdbc.queryForObject("SELECT pay_amount FROM `order`", BigDecimal.class));
         assertEquals(8, redisStock.get());
-        verify(sales).incrementSales(1L, 2);
+        assertEquals(0, paidSales());
         verifyNoInteractions(notifications);
         orders.pay(1L, no);
         orders.pay(1L, no);
         assertEquals(1, orderStatus());
         assertEquals(1, number("SELECT pay_status FROM `order`"));
         assertEquals(2, number("SELECT COUNT(*) FROM order_status_log"));
+        assertEquals(2, paidSales());
         verify(notifications, times(1)).notifyNewOrder(eq(no), eq("17.00"), eq("自提"));
     }
 
@@ -206,19 +212,19 @@ class OrderServiceImplTest {
         assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
         assertEquals(1, number("SELECT COUNT(*) FROM cart_item"));
         assertRestored();
-        verifyNoInteractions(sales, notifications);
+        verifyNoInteractions(notifications);
     }
 
     @Test void outerTransactionRollbackCompensatesEvenAfterServiceReturns() {
         new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
             orders.submit(1L, submitDto());
             assertEquals(8, redisStock.get());
-            verifyNoInteractions(sales, notifications);
+            verifyNoInteractions(notifications);
             tx.setRollbackOnly();
         });
         assertRestored();
         assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
-        verifyNoInteractions(sales, notifications);
+        verifyNoInteractions(notifications);
     }
 
     @Test void manualCancellationReleasesStockCouponAndSalesExactlyOnce() {
@@ -228,12 +234,11 @@ class OrderServiceImplTest {
         assertRestored();
         assertThrows(BizException.class, () -> orders.cancelOrder(1L, no));
         verify(stock, times(1)).rollback(1L, 2);
-        verify(sales).incrementSales(1L, -2);
+        assertEquals(0, paidSales());
     }
 
-    @Test void rolledBackCancellationDoesNotReleaseRedisOrPublishEvent() {
+    @Test void rolledBackCancellationKeepsRedisAndUnpaidSales() {
         String no = orders.submit(1L, submitDto());
-        clearInvocations(sales);
         new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
             orders.cancelOrder(1L, no);
             assertEquals(8, redisStock.get());
@@ -243,7 +248,7 @@ class OrderServiceImplTest {
         assertEquals(8, number("SELECT stock FROM product_sku WHERE id=1"));
         assertEquals(8, redisStock.get());
         assertEquals(1, number("SELECT status FROM user_coupon WHERE id=1"));
-        verifyNoInteractions(sales);
+        assertEquals(0, paidSales());
     }
 
     @Test void expiryUsesSameResourceReleaseAndIgnoresNewOrders() {
@@ -273,6 +278,20 @@ class OrderServiceImplTest {
         assertEquals(10, redisStock.get());
         assertEquals(10, number("SELECT stock FROM product_sku WHERE id=1"));
         assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
+    }
+
+    @Test void nonMockPaymentCannotBeMarkedRefunded() {
+        String no = orders.submit(1L, submitDto());
+        orders.pay(1L, no);
+        jdbc.update("UPDATE `order` SET pay_method='wechat'");
+        assertThrows(BizException.class, () -> orders.rejectOrder(no, "缺货"));
+        assertEquals(1, orderStatus());
+        assertEquals(0, number("SELECT COUNT(*) FROM refund"));
+        String refund = applyRefund(no);
+        assertThrows(BizException.class, () -> orders.approveRefund(refund));
+        assertEquals(7, orderStatus());
+        assertEquals(1, number("SELECT pay_status FROM `order`"));
+        assertEquals(0, number("SELECT status FROM refund"));
     }
 
     @Test void merchantRejectionCompletesRefundAndReleasesResources() {

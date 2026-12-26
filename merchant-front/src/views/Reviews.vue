@@ -125,9 +125,9 @@ import { toast } from '@/utils/toast';
 
 const tabs: { label: string; value?: string }[] = [
   { label: '全部' },
-  { label: '待回复', value: 'pending_reply' },
-  { label: '差评', value: 'low_rating' },
-  { label: '带图', value: 'with_image' },
+  { label: '待回复', value: 'pendingReply' },
+  { label: '差评', value: 'bad' },
+  { label: '带图', value: 'withImage' },
 ];
 
 const filter = ref<string | undefined>(undefined);

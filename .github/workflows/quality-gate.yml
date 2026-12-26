@@ -33,7 +33,7 @@ jobs:
         run: mvn -B test-compile
 
       - name: Order lifecycle and health regression tests
-        run: mvn -B -Dtest=OrderServiceImplTest,StockRedisHelperTest,GroupBuyServiceTest,HealthEndpointTest,PromoServiceTest,PromoServiceImplTest,DataInitializerTest,LocalUploadTest test
+        run: mvn -B -Dtest=OrderServiceImplTest,StockRedisHelperTest,GroupBuyServiceTest,HealthEndpointTest,PromoServiceTest,PromoServiceImplTest,DataInitializerTest,LocalUploadTest,DemoModeTest,AuthServiceImplTest,CatalogServiceTest,ReviewServiceTest,StatServiceImplTest,ReportServiceTest test
 
   merchant-front:
     name: Merchant Frontend

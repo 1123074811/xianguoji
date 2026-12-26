@@ -10,8 +10,8 @@
     <scroll-view scroll-y class="main-scroll">
       <!-- Status Card -->
       <view class="status-card card" :class="status">
-        <view class="icon-box">
-          <svg-icon :name="status === 'success' ? 'check' : 'close'" :size="80" :color="status === 'success' ? '#2E7D32' : '#E53935'" />
+        <view v-if="status === 'success'" class="icon-box">
+          <svg-icon name="check" :size="80" color="#2E7D32" />
         </view>
         <text class="status-title">{{ statusTitle }}</text>
         
@@ -19,10 +19,6 @@
           <text class="currency">¥</text>
           <text class="price">{{ payAmount }}</text>
         </view>
-        <view v-else class="error-box">
-          <text class="error-text">原因：账户余额不足或支付平台响应超时</text>
-        </view>
-
         <text class="status-desc">
           {{ statusDesc }}
         </text>
@@ -52,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import GoodsCard from '@/components/goods-card.vue';
 import SvgIcon from '@/components/svg-icon.vue';
@@ -60,46 +56,38 @@ import { catalogApi } from '@/api/modules/catalog';
 import { orderApi } from '@/api/modules/order';
 import type { ProductVO } from '@/api/types/catalog';
 
-const status = ref('success');
+const status = ref('checking');
 const payAmount = ref('0.00');
 const orderNo = ref('');
-const payMode = ref(import.meta.env.VITE_DEMO_PAY_METHOD || 'mock');
 const recommendations = ref<ProductVO[]>([]);
+const statusTitle = ref('正在核实订单');
+const statusDesc = ref('');
 
-const isDemoMode = computed(() => import.meta.env.VITE_ENABLE_WECHAT_PAY !== 'true' || payMode.value !== 'wechat');
-const statusTitle = computed(() => {
-  if (status.value !== 'success') return isDemoMode.value ? '提交失败' : '支付失败';
-  if (payMode.value === 'offline') return '订单提交成功';
-  if (payMode.value === 'reservation') return '预约提交成功';
-  if (isDemoMode.value) return '模拟支付成功';
-  return '支付成功';
-});
-const statusDesc = computed(() => {
-  if (status.value !== 'success') return isDemoMode.value ? '订单提交失败，请稍后重试' : '检查一下网络，再次与新鲜连接';
-  if (payMode.value === 'offline') return '请到店后完成付款，商家将为您保留订单';
-  if (payMode.value === 'reservation') return '商家确认后将为您备货或联系自提';
-  if (isDemoMode.value) return '演示订单已创建，可在订单列表查看流程';
-  return '感谢您的信任，果园正快马加鞭为您备货';
-});
-
-onLoad((options) => {
-  if (options) {
-    if (options.status) status.value = options.status;
-    if (options.orderNo) orderNo.value = options.orderNo;
-    if (options.payMode) payMode.value = options.payMode;
+onLoad(async options => {
+  orderNo.value = options?.orderNo || '';
+  try {
+    if (!orderNo.value) throw new Error('缺少订单号');
+    const order = await orderApi.detail(orderNo.value);
+    if (order.payStatus === 2 || order.status === 8) statusTitle.value = '已退款';
+    else if (order.status === 6) statusTitle.value = '订单已取消';
+    else if (order.status === 7) statusTitle.value = '退款中';
+    else if (order.payStatus === 1) {
+      status.value = 'success';
+      payAmount.value = Number(order.payAmount).toFixed(2);
+      const mock = order.payMethod?.toUpperCase() === 'MOCK';
+      statusTitle.value = mock ? '模拟支付成功' : '已支付';
+      statusDesc.value = mock ? '仅用于演示，未发生真实扣款' : '订单已确认付款';
+    } else {
+      statusTitle.value = '订单已提交，待付款';
+      statusDesc.value = '尚未收到付款确认，请在订单中查看进度';
+    }
+  } catch {
+    statusTitle.value = '暂时无法确认支付状态';
+    statusDesc.value = '请在订单中核实后再操作';
   }
 });
 
 onMounted(async () => {
-  // 加载订单金额
-  if (orderNo.value && status.value === 'success') {
-    try {
-      const order = await orderApi.detail(orderNo.value);
-      payAmount.value = order.payAmount;
-    } catch (e) {
-      console.warn('加载订单详情失败', e);
-    }
-  }
   // 加载推荐商品
   try {
     recommendations.value = await catalogApi.recommend();

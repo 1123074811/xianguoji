@@ -14,7 +14,7 @@
       <view class="form-section card">
         <view class="goods-info">
           <view class="info">
-            <text class="name">评价订单 {{ orderNo }}</text>
+            <text class="name">评价订单 #{{ orderId }}</text>
           </view>
         </view>
 
@@ -44,7 +44,7 @@
             <text class="text">添加图片</text>
           </view>
           <view v-for="(img, index) in images" :key="index" class="img-wrapper">
-            <image :src="img" mode="aspectFill" class="upload-img" />
+            <image :src="resolveImageUrl(img)" mode="aspectFill" class="upload-img" />
             <view class="close-btn" @tap="removeImg(index)">
               <svg-icon name="close" :size="20" color="#FFFFFF" />
             </view>
@@ -58,21 +58,18 @@
             </view>
             <text class="label">匿名评价</text>
           </view>
-          <button class="submit-btn" @tap="handleSubmit">发布评价</button>
+          <button class="submit-btn" :disabled="uploading" @tap="handleSubmit">发布评价</button>
         </view>
       </view>
 
       <!-- Review List -->
-      <view class="review-section">
+      <view class="review-section" v-if="summary">
         <view class="section-header">
           <view class="left">
-            <text class="title">商品评价 (128)</text>
-            <view class="rating-info">
-              <view class="stars">
-                <svg-icon name="star" :size="24" color="#2E7D32" v-for="i in 5" :key="i" />
-              </view>
-              <text class="score">4.8</text>
-              <text class="label">满意度</text>
+            <text class="title">商品评价 ({{ summary.totalCount }})</text>
+            <view class="rating-info" v-if="summary.avgRating != null">
+              <text class="score">{{ summary.avgRating }}</text>
+              <text class="label">平均评分</text>
             </view>
           </view>
         </view>
@@ -88,8 +85,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import { reviewApi } from '@/pagesB/api/review';
+import { ref, computed } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
+import type { ReviewSummaryVO } from '@/api/types/review';
+import { uploadImage } from '@/api/modules/upload';
+import { resolveImageUrl } from '@/utils/image';
+import { reviewApi } from '@/api/modules/review';
 import SvgIcon from '@/components/svg-icon.vue';
 
 const orderId = ref(0);
@@ -99,29 +100,42 @@ const content = ref('');
 const images = ref<string[]>([]);
 const isAnonymous = ref(true);
 
-onMounted(() => {
-  const pages = getCurrentPages();
-  const page = pages[pages.length - 1] as any;
-  orderId.value = Number(page?.options?.orderId || 0);
-  orderItemId.value = Number(page?.options?.orderItemId || 0);
+const summary = ref<ReviewSummaryVO>();
+onLoad(async options => {
+  orderId.value = Number(options?.orderId || 0);
+  orderItemId.value = Number(options?.orderItemId || 0);
+  if (options?.productId) {
+    try { summary.value = await reviewApi.summary(Number(options.productId)); }
+    catch (e) { console.warn('加载评价摘要失败', e); }
+  }
 });
 
-const tags = [
-  { name: '全部', count: 0, active: true },
-  { name: '有图', count: 0, active: false },
-  { name: '好评', count: 0, active: false },
-  { name: '最新', count: 0, active: false }
-];
+const tags = computed(() => [
+  { name: '全部', count: summary.value?.totalCount, active: true },
+  { name: '有图', count: summary.value?.withImageCount, active: false },
+  { name: '好评', count: summary.value?.goodCount, active: false },
+  { name: '中评', count: summary.value?.middleCount, active: false },
+  { name: '差评', count: summary.value?.badCount, active: false }
+]);
 
 function goBack() {
   uni.navigateBack();
 }
 
+const uploading = ref(false);
 function handleUpload() {
+  if (uploading.value || images.value.length >= 9) return;
   uni.chooseImage({
     count: 9 - images.value.length,
-    success: (res) => {
-      images.value = [...images.value, ...res.tempFilePaths];
+    success: async res => {
+      uploading.value = true;
+      try {
+        for (const file of res.tempFilePaths as string[]) images.value.push(await uploadImage(file));
+      } catch {
+        uni.showToast({ title: '图片上传失败', icon: 'none' });
+      } finally {
+        uploading.value = false;
+      }
     }
   });
 }
@@ -142,9 +156,6 @@ async function handleSubmit() {
       orderId: orderId.value,
       orderItemId: orderItemId.value,
       rating: rating.value,
-      freshnessRating: rating.value,
-      valueRating: rating.value,
-      packageRating: rating.value,
       content: content.value,
       images: images.value,
       isAnonymous: isAnonymous.value ? 1 : 0,

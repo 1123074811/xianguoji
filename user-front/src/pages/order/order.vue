@@ -282,6 +282,10 @@ async function handleAction(order: OrderVO, btn: any) {
       });
       break;
     case '立即支付':
+      if ((import.meta.env.VITE_DEMO_PAY_METHOD || 'mock') === 'mock' && import.meta.env.VITE_ENABLE_WECHAT_PAY !== 'true') {
+        try { await orderApi.pay(order.orderNo, { payMethod: 'mock' }); }
+        catch (e) { console.warn('模拟支付未确认', e); }
+      }
       uni.navigateTo({ url: `/pagesB/payment-result/index?orderNo=${order.orderNo}` });
       break;
     case '取消订单':
@@ -305,9 +309,13 @@ async function handleAction(order: OrderVO, btn: any) {
         uni.showToast({ title: '已提醒商家发货', icon: 'success' });
       } catch (e) { console.warn(e); }
       break;
-    case '去评价':
-      uni.navigateTo({ url: `/pagesB/evaluation/index?orderNo=${order.orderNo}` });
+    case '去评价': {
+      const item = order.items.find(i => !i.isReviewed);
+      uni.navigateTo({ url: item
+        ? `/pagesB/evaluation/index?orderId=${order.id}&orderItemId=${item.id}&productId=${item.productId}`
+        : '/pagesC/evaluation/index' });
       break;
+    }
     case '再次购买':
       try {
         await orderApi.repurchase(order.orderNo);

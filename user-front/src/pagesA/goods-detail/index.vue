@@ -61,8 +61,8 @@
             <text class="original-price" v-if="buyType === 'group' && canGroupBuy">¥{{ activeSku?.price || goods.minPrice }}</text>
             <text class="original-price" v-else-if="activeSku && activeSku.originalPrice">¥{{ activeSku.originalPrice }}</text>
           </view>
-          <text v-if="buyType === 'group' && canGroupBuy" class="sales">{{ groupActivity?.groupSize }}人成团 · 已拼{{ groupActivity?.totalJoinCount }}件</text>
-          <text v-else class="sales">月销 {{ goods.sales }}+</text>
+          <text v-if="buyType === 'group' && canGroupBuy" class="sales">{{ groupActivity?.groupSize }}人成团 · {{ groupActivity?.totalJoinCount }} 人次参团</text>
+          <text v-else class="sales">已售 {{ goods.sales }} 件</text>
         </view>
         <view v-if="canGroupBuy && buyType === 'group'" class="activity-countdown">
           <svg-icon name="schedule" :size="28" color="#E53935" />
@@ -112,14 +112,14 @@
           <svg-icon name="shipping" :size="40" color="#2E7D32" />
           <view class="content">
             <text class="label">同城配送</text>
-            <text class="desc">满{{ deliverySetting?.freeAmount || '39' }}元免配送费</text>
+            <text v-if="Number(deliverySetting?.freeAmount) > 0" class="desc">满{{ deliverySetting?.freeAmount }}元免配送费</text>
           </view>
         </view>
         <view class="info-item" v-if="goods && goods.supportPickup">
           <svg-icon name="home" :size="40" color="#2E7D32" />
           <view class="content">
             <text class="label">支持自提</text>
-            <text class="desc">可在鲜果记线下果园直营店取货</text>
+            <text class="desc">下单时选择自提点</text>
           </view>
         </view>
       </view>
@@ -128,7 +128,7 @@
       <view class="reviews-section" v-if="reviewSummary">
         <view class="reviews-header">
           <text class="reviews-title">用户评价 ({{ reviewSummary.totalCount }})</text>
-          <view class="reviews-score">
+          <view class="reviews-score" v-if="reviewSummary.totalCount">
             <text class="score-num">{{ reviewSummary.avgRating }}</text>
             <svg-icon name="star" :size="24" color="#FFA000" />
             <text class="satisfaction">满意度 {{ reviewSummary.totalCount ? Math.round(reviewSummary.goodCount / reviewSummary.totalCount * 100) : 0 }}%</text>
@@ -198,7 +198,7 @@
         <view class="cart-panel-header">
           <view>
             <text class="cart-panel-title">已选商品</text>
-            <text class="cart-panel-desc">共 {{ cartStore.totalCount }} 件，满 {{ deliverySetting?.freeAmount || '39' }} 元免配送费</text>
+            <text class="cart-panel-desc">共 {{ cartStore.totalCount }} 件<text v-if="Number(deliverySetting?.freeAmount) > 0">，满 {{ deliverySetting?.freeAmount }} 元免配送费</text></text>
           </view>
           <view class="cart-panel-actions">
             <text v-if="cartStore.items.length" class="cart-panel-clear" @tap="clearCartPanel">清空</text>
@@ -252,7 +252,7 @@ import { onLoad, onShareAppMessage } from '@dcloudio/uni-app';
 import { useCartStore } from '@/stores/cart';
 import { useUserStore } from '@/stores/user';
 import { catalogApi } from '@/api/modules/catalog';
-import { reviewApi } from '@/pagesA/api/review';
+import { reviewApi } from '@/api/modules/review';
 import { shopApi } from '@/api/modules/shop';
 import { userApi } from '@/api/modules/user';
 import { promoApi } from '@/api/modules/promo';
@@ -274,7 +274,12 @@ const goods = ref<ProductDetailVO | null>(null);
 const reviewSummary = ref<ReviewSummaryVO | null>(null);
 const reviews = ref<ReviewVO[]>([]);
 const deliverySetting = ref<DeliverySettingVO | null>(null);
-const promotionTip = ref('');
+const promotionTip = computed(() => {
+  const threshold = Number(deliverySetting.value?.freeAmount);
+  const price = Number(activeSku.value?.price);
+  return goods.value?.supportDelivery && buyType.value === 'single' && threshold > price
+    ? `单买此规格还差 ¥${(threshold - price).toFixed(2)} 免配送费` : '';
+});
 const isFavorite = ref(false);
 const groupActivity = ref<GroupBuyActivityVO | null>(null);
 const buyType = ref<'single' | 'group'>('single');
@@ -336,26 +341,17 @@ async function loadDetail() {
     if (defaultSku) activeSkuId.value = defaultSku.id;
 
     // 并行加载评价、配送设置、拼团活动
-    const [summary, reviewList, ds, gb] = await Promise.all([
-      reviewApi.summary(productId.value).catch(() => null),
+    const [reviewList, ds, gb] = await Promise.all([
       reviewApi.productReviews(productId.value, { size: 3 }).catch(() => null),
       shopApi.deliverySetting().catch(() => null),
       promoApi.groupBuyByProduct(productId.value).catch(() => null),
     ]);
-    if (summary) reviewSummary.value = summary;
+    reviewSummary.value = detail.reviewSummary;
     if (reviewList) reviews.value = reviewList.list;
     if (ds) deliverySetting.value = ds;
     groupActivity.value = gb && gb.status === 1 ? gb : null;
     if (!canGroupBuy.value) buyType.value = 'single';
 
-    // 生成满减提示：基于默认SKU价格和满减规则
-    if (ds && ds.freeAmount && activeSku.value) {
-      const price = Number(activeSku.value.price);
-      const freeAmt = Number(ds.freeAmount);
-      if (price < freeAmt) {
-        promotionTip.value = `再购¥${(freeAmt - price).toFixed(0)}可享满减优惠`;
-      }
-    }
   } catch (e) {
     loadError.value = '商品详情加载失败，请稍后重试';
     console.warn('加载商品详情失败', e);

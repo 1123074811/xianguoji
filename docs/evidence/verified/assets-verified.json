@@ -1,0 +1,318 @@
+{
+  "user": {
+    "cold": {
+      "bytes": 149915,
+      "assets": [
+        {
+          "file": "/assets/uni.bd3b2f4b.css",
+          "wire": 6812,
+          "encoded": 6512,
+          "raw": 27436
+        },
+        {
+          "file": "/assets/index-d4918e5d.css",
+          "wire": 3663,
+          "encoded": 3363,
+          "raw": 12222
+        },
+        {
+          "file": "/assets/index-e5d8d229.js",
+          "wire": 114044,
+          "encoded": 113744,
+          "raw": 328882
+        },
+        {
+          "file": "/assets/pagesA-goods-detail-index.4ba09e43.js",
+          "wire": 5779,
+          "encoded": 5479,
+          "raw": 17815
+        },
+        {
+          "file": "/assets/cart.da356d10.js",
+          "wire": 898,
+          "encoded": 598,
+          "raw": 1302
+        },
+        {
+          "file": "/assets/request.ce42b5ca.js",
+          "wire": 2733,
+          "encoded": 2433,
+          "raw": 5762
+        },
+        {
+          "file": "/assets/catalog.02edd631.js",
+          "wire": 960,
+          "encoded": 660,
+          "raw": 660
+        },
+        {
+          "file": "/assets/review.7c6712c6.js",
+          "wire": 677,
+          "encoded": 377,
+          "raw": 377
+        },
+        {
+          "file": "/assets/shop.a487a770.js",
+          "wire": 565,
+          "encoded": 265,
+          "raw": 265
+        },
+        {
+          "file": "/assets/promo.b46265b8.js",
+          "wire": 1134,
+          "encoded": 834,
+          "raw": 834
+        },
+        {
+          "file": "/assets/image.b4633d3c.js",
+          "wire": 479,
+          "encoded": 179,
+          "raw": 179
+        },
+        {
+          "file": "/assets/svg-icon.dca1cccb.js",
+          "wire": 5835,
+          "encoded": 5535,
+          "raw": 12484
+        },
+        {
+          "file": "/assets/_plugin-vue_export-helper.1b428a4d.js",
+          "wire": 391,
+          "encoded": 91,
+          "raw": 91
+        },
+        {
+          "file": "/assets/svg-icon-5324231b.css",
+          "wire": 426,
+          "encoded": 126,
+          "raw": 126
+        },
+        {
+          "file": "/assets/countdown-flip.5865b543.js",
+          "wire": 1059,
+          "encoded": 759,
+          "raw": 2172
+        },
+        {
+          "file": "/assets/countdown-flip-756f6f60.css",
+          "wire": 871,
+          "encoded": 571,
+          "raw": 1346
+        },
+        {
+          "file": "/assets/index-3706887a.css",
+          "wire": 3005,
+          "encoded": 2705,
+          "raw": 14390
+        },
+        {
+          "file": "/assets/utils-verify.8859ae05.js",
+          "wire": 584,
+          "encoded": 284,
+          "raw": 284
+        }
+      ],
+      "fontBytes": 0
+    },
+    "repeat": {
+      "bytes": 0,
+      "assets": [
+        {
+          "file": "/assets/uni.bd3b2f4b.css",
+          "wire": 0,
+          "encoded": 6512,
+          "raw": 27436
+        },
+        {
+          "file": "/assets/index-e5d8d229.js",
+          "wire": 0,
+          "encoded": 113744,
+          "raw": 328882
+        },
+        {
+          "file": "/assets/index-d4918e5d.css",
+          "wire": 0,
+          "encoded": 3363,
+          "raw": 12222
+        },
+        {
+          "file": "/assets/pagesA-goods-detail-index.4ba09e43.js",
+          "wire": 0,
+          "encoded": 5479,
+          "raw": 17815
+        },
+        {
+          "file": "/assets/cart.da356d10.js",
+          "wire": 0,
+          "encoded": 598,
+          "raw": 1302
+        },
+        {
+          "file": "/assets/request.ce42b5ca.js",
+          "wire": 0,
+          "encoded": 2433,
+          "raw": 5762
+        },
+        {
+          "file": "/assets/catalog.02edd631.js",
+          "wire": 0,
+          "encoded": 660,
+          "raw": 660
+        },
+        {
+          "file": "/assets/review.7c6712c6.js",
+          "wire": 0,
+          "encoded": 377,
+          "raw": 377
+        },
+        {
+          "file": "/assets/shop.a487a770.js",
+          "wire": 0,
+          "encoded": 265,
+          "raw": 265
+        },
+        {
+          "file": "/assets/promo.b46265b8.js",
+          "wire": 0,
+          "encoded": 834,
+          "raw": 834
+        },
+        {
+          "file": "/assets/image.b4633d3c.js",
+          "wire": 0,
+          "encoded": 179,
+          "raw": 179
+        },
+        {
+          "file": "/assets/svg-icon.dca1cccb.js",
+          "wire": 0,
+          "encoded": 5535,
+          "raw": 12484
+        },
+        {
+          "file": "/assets/_plugin-vue_export-helper.1b428a4d.js",
+          "wire": 0,
+          "encoded": 91,
+          "raw": 91
+        },
+        {
+          "file": "/assets/svg-icon-5324231b.css",
+          "wire": 0,
+          "encoded": 126,
+          "raw": 126
+        },
+        {
+          "file": "/assets/countdown-flip.5865b543.js",
+          "wire": 0,
+          "encoded": 759,
+          "raw": 2172
+        },
+        {
+          "file": "/assets/countdown-flip-756f6f60.css",
+          "wire": 0,
+          "encoded": 571,
+          "raw": 1346
+        },
+        {
+          "file": "/assets/index-3706887a.css",
+          "wire": 0,
+          "encoded": 2705,
+          "raw": 14390
+        },
+        {
+          "file": "/assets/utils-verify.8859ae05.js",
+          "wire": 0,
+          "encoded": 284,
+          "raw": 284
+        }
+      ],
+      "fontBytes": 0
+    }
+  },
+  "merchant": {
+    "cold": {
+      "bytes": 81618,
+      "assets": [
+        {
+          "file": "/assets/index-D7AOb_U1.js",
+          "wire": 63660,
+          "encoded": 63360,
+          "raw": 162473
+        },
+        {
+          "file": "/assets/index-CJpOBNCe.css",
+          "wire": 12705,
+          "encoded": 12405,
+          "raw": 70674
+        },
+        {
+          "file": "/assets/Login-BXvD1CXE.js",
+          "wire": 3315,
+          "encoded": 3015,
+          "raw": 8734
+        },
+        {
+          "file": "/assets/login-bg-Dfr6hEbn.js",
+          "wire": 347,
+          "encoded": 47,
+          "raw": 47
+        },
+        {
+          "file": "/assets/logo-BSW9PsPI.js",
+          "wire": 343,
+          "encoded": 43,
+          "raw": 43
+        },
+        {
+          "file": "/assets/Login-CUHokWJA.css",
+          "wire": 1248,
+          "encoded": 948,
+          "raw": 948
+        }
+      ],
+      "fontBytes": 238976
+    },
+    "repeat": {
+      "bytes": 0,
+      "assets": [
+        {
+          "file": "/assets/index-D7AOb_U1.js",
+          "wire": 0,
+          "encoded": 63360,
+          "raw": 162473
+        },
+        {
+          "file": "/assets/index-CJpOBNCe.css",
+          "wire": 0,
+          "encoded": 12405,
+          "raw": 70674
+        },
+        {
+          "file": "/assets/Login-BXvD1CXE.js",
+          "wire": 0,
+          "encoded": 3015,
+          "raw": 8734
+        },
+        {
+          "file": "/assets/login-bg-Dfr6hEbn.js",
+          "wire": 0,
+          "encoded": 47,
+          "raw": 47
+        },
+        {
+          "file": "/assets/logo-BSW9PsPI.js",
+          "wire": 0,
+          "encoded": 43,
+          "raw": 43
+        },
+        {
+          "file": "/assets/Login-CUHokWJA.css",
+          "wire": 0,
+          "encoded": 948,
+          "raw": 948
+        }
+      ],
+      "fontBytes": 0
+    }
+  }
+}

@@ -1,6 +1,7 @@
 export type ProductStatus = 0 | 1 | 2 | 3;
 
 export interface AdminProductVO {
+  stockWarnThreshold: number | null;
   id: number;
   name: string;
   subtitle: string;
@@ -16,6 +17,7 @@ export interface AdminProductVO {
   updatedAt: string;
 }
 export interface AdminProductDetailVO {
+  reviewSummary?: { totalCount: number; avgRating: number | null };
   id: number;
   name: string;
   subtitle: string;
