@@ -1,0 +1,10 @@
+{
+  "total": 18,
+  "calls": 15,
+  "matched": 13,
+  "errors": 0,
+  "pending": 0,
+  "suppressed": 0,
+  "fallback": 5,
+  "latency": 3.3
+}

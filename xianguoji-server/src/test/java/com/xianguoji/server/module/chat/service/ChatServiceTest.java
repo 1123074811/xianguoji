@@ -27,6 +27,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
+import com.xianguoji.server.module.chat.service.ChatRollout;
+import com.xianguoji.server.module.chat.service.SupportDesk;
+import com.xianguoji.server.module.chat.service.SupportRules;
+import org.junit.jupiter.api.BeforeEach;
 import org.mockito.Mock;
 
 import java.math.BigDecimal;
@@ -62,6 +66,29 @@ class ChatServiceTest extends AbstractServiceTest {
     @Mock
     private MessageMapper messageMapper;
 
+    @Mock private SupportDesk desk;
+    @Mock private SupportRules rules;
+    @Mock private ChatRollout rollout;
+
+    @BeforeEach
+    void setupConversation() {
+        var builder=new org.apache.ibatis.builder.MapperBuilderAssistant(
+                new com.baomidou.mybatisplus.core.MybatisConfiguration(),"test");
+        for (var type : List.of(ChatMessage.class,Message.class))
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(builder,type);
+        lenient().when(desk.staff()).thenReturn(1L);
+        lenient().when(desk.current(anyLong(),eq(true))).thenReturn(
+                new SupportDesk.Session("AI_ACTIVE",0,null,null,null));
+        lenient().when(chatMessageMapper.insert(any(ChatMessage.class))).thenAnswer(invocation -> {
+            invocation.<ChatMessage>getArgument(0).setId(1L);
+            return 1;
+        });
+    }
+
+    private void accept(long uid) {
+        when(desk.current(uid,true)).thenReturn(new SupportDesk.Session("HUMAN_ACTIVE",1,1L,null,null));
+    }
+
     @InjectMocks
     private ChatServiceImpl chatService;
 
@@ -78,7 +105,6 @@ class ChatServiceTest extends AbstractServiceTest {
             dto.setMsgType("text");
             dto.setContent("Hello");
             
-            when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
 
             // Act
             ChatMessageVO result = chatService.sendMessage(uid, dto);
@@ -113,8 +139,12 @@ class ChatServiceTest extends AbstractServiceTest {
             ChatSendDto dto = new ChatSendDto();
             dto.setMsgType("product");
             dto.setProductId(1L);
+            Product product = new Product();
+            product.setId(1L);
+            product.setStatus(1);
+            product.setMinPrice(java.math.BigDecimal.ONE);
+            when(productMapper.selectById(1L)).thenReturn(product);
             
-            when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
 
             // Act
             ChatMessageVO result = chatService.sendMessage(uid, dto);
@@ -146,10 +176,10 @@ class ChatServiceTest extends AbstractServiceTest {
             // Arrange
             Long uid = 1L;
             ChatSendDto dto = new ChatSendDto();
+            accept(1L);
             dto.setMsgType("image");
-            dto.setImages(List.of("http://test.com/image.jpg"));
+            dto.setImages(List.of("chat:12345678-0000-0000-0000-000000000000"));
             
-            when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
 
             // Act
             ChatMessageVO result = chatService.sendMessage(uid, dto);
@@ -196,7 +226,7 @@ class ChatServiceTest extends AbstractServiceTest {
     class GetMessagePageTests {
 
         @Test
-        @DisplayName("TC-UT-CHAT-008: Should return message page and mark as read")
+        @DisplayName("TC-UT-CHAT-008: Should return message page without marking as read")
         void getMessagePage_shouldReturnPage_success() {
             // Arrange
             Long uid = 1L;
@@ -206,7 +236,6 @@ class ChatServiceTest extends AbstractServiceTest {
             page.setTotal(1);
             
             when(chatMessageMapper.selectPage(any(), any(LambdaQueryWrapper.class))).thenReturn(page);
-            when(chatMessageMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
             when(userMapper.selectById(uid)).thenReturn(createUser(uid, "Test User"));
 
             // Act
@@ -215,7 +244,7 @@ class ChatServiceTest extends AbstractServiceTest {
             // Assert
             assertNotNull(result);
             assertEquals(1, result.getTotal());
-            verify(chatMessageMapper).update(any(), any(LambdaUpdateWrapper.class));
+            verify(chatMessageMapper,never()).update(any(), any(LambdaUpdateWrapper.class));
         }
     }
 
@@ -272,10 +301,10 @@ class ChatServiceTest extends AbstractServiceTest {
             dto.setMsgType("text");
             dto.setContent("Reply");
             
-            when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
             when(messageMapper.insert(any(Message.class))).thenReturn(1);
 
             // Act
+            accept(uid);
             ChatMessageVO result = chatService.replyMessage(uid, dto);
 
             // Assert
@@ -291,12 +320,12 @@ class ChatServiceTest extends AbstractServiceTest {
             Long uid = 1L;
             ChatSendDto dto = new ChatSendDto();
             dto.setMsgType("image");
-            dto.setImages(List.of("http://test.com/image.jpg"));
+            dto.setImages(List.of("chat:12345678-0000-0000-0000-000000000000"));
             
-            when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
             when(messageMapper.insert(any(Message.class))).thenReturn(1);
 
             // Act
+            accept(uid);
             ChatMessageVO result = chatService.replyMessage(uid, dto);
 
             // Assert
@@ -314,14 +343,8 @@ class ChatServiceTest extends AbstractServiceTest {
         @DisplayName("TC-UT-CHAT-013: Should return chat user page")
         void getChatUserPage_shouldReturnPage_success() {
             // Arrange
-            ChatMessage message = createChatMessage(1L, 1L, 0, "text", "Hello");
-            User user = createUser(1L, "Test User");
-            
-            when(chatMessageMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(message));
-            when(userMapper.selectById(1L)).thenReturn(user);
-            when(chatMessageMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(message);
-            when(chatMessageMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
-
+            when(desk.users(1,20,"all","")).thenReturn(new PageVO<>(1,List.of(
+                    ChatUserVO.builder().userId(1L).nickname("Test User").build()),1,20));
             // Act
             PageVO<ChatUserVO> result = chatService.getChatUserPage(1, 20);
 
@@ -334,7 +357,7 @@ class ChatServiceTest extends AbstractServiceTest {
         @DisplayName("TC-UT-CHAT-014: Should return empty page when no users")
         void getChatUserPage_shouldReturnEmptyPage_whenNoUsers() {
             // Arrange
-            when(chatMessageMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(new ArrayList<>());
+            when(desk.users(1,20,"all","")).thenReturn(new PageVO<>(0,List.of(),1,20));
 
             // Act
             PageVO<ChatUserVO> result = chatService.getChatUserPage(1, 20);
@@ -350,7 +373,7 @@ class ChatServiceTest extends AbstractServiceTest {
     class GetAdminMessagePageTests {
 
         @Test
-        @DisplayName("TC-UT-CHAT-015: Should return admin message page and mark as read")
+        @DisplayName("TC-UT-CHAT-015: Should return admin message page without marking as read")
         void getAdminMessagePage_shouldReturnPage_success() {
             // Arrange
             Long userId = 1L;
@@ -360,7 +383,6 @@ class ChatServiceTest extends AbstractServiceTest {
             page.setTotal(1);
             
             when(chatMessageMapper.selectPage(any(), any(LambdaQueryWrapper.class))).thenReturn(page);
-            when(chatMessageMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
             when(userMapper.selectById(userId)).thenReturn(createUser(userId, "Test User"));
 
             // Act
@@ -369,7 +391,7 @@ class ChatServiceTest extends AbstractServiceTest {
             // Assert
             assertNotNull(result);
             assertEquals(1, result.getTotal());
-            verify(chatMessageMapper).update(any(), any(LambdaUpdateWrapper.class));
+            verify(chatMessageMapper,never()).update(any(), any(LambdaUpdateWrapper.class));
         }
     }
 

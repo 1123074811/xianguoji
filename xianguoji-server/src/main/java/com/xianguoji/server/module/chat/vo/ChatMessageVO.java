@@ -15,6 +15,8 @@ import java.util.List;
 public class ChatMessageVO {
 
     private Long id;
+    private String actorKind;
+    private List<java.util.Map<String, Object>> cards;
     /** 0=用户发送 1=商家回复 */
     private Integer senderType;
     /** text / product / image */

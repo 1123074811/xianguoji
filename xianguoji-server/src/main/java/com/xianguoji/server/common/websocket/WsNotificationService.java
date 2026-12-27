@@ -137,6 +137,7 @@ public class WsNotificationService {
         broadcast(msg);
     }
 
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void notifySystem(String title, String content, String linkUrl) {
         AdminNotification notification = createNotification(5, title, content, linkUrl);
         Map<String, Object> msg = new LinkedHashMap<>();

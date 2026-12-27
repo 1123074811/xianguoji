@@ -13,6 +13,7 @@ Push-Location -LiteralPath $root
 try {
     Invoke-CheckedCommand docker @('compose','config','-q')
     if ($Rebuild) {
+        Invoke-CheckedCommand docker @('compose','build','intent')
         # Separate builds also work on Docker Desktop with non-ASCII project paths.
         Push-Location xianguoji-server
         try {

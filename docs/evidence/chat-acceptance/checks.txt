@@ -1,0 +1,37 @@
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS multiple orders, switching, foreign order hidden and explicit binding denied
+PASS live order, refund, delivery, pickup, shop, budget, quantity, disabled SKU and stock refresh
+PASS FAQ draft, publish, alias match and withdrawal
+PASS idempotent retry, changed payload conflict, 205 same-second messages, cursor and sparse read
+PASS offline queue and explicit on-duty presence
+PASS complaint, offline queue, dual claim, transfer, stale reply rejection, one notification and resume
+PASS authenticated image round trip and attachment binding
+PASS browser: order navigation, product, handoff, reload, claim, reply, visible read, close, reopen, FAQ
+PASS wrong thread attachment denied and photo reuse rejected
+PASS consultation preserves stock, coupon, order, amount and refund count
+PASS browser: guest product details and reload
+PASS browser: buyer refund submitted
+PASS browser: campaign, chat and paid item revenue
+PASS goods inventory column and database both 8 before refund approval
+PASS browser: payment state from server overrides status=success after refund
+PASS browser: merchant approval and buyer sees refunded
+PASS order state 8 pay status 2
+PASS chat refund status and mock amount
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+PASS migration preserves history and read flags, backfills closed and queued sessions
+PASS fresh chat schema, original seed messages and session rebuild

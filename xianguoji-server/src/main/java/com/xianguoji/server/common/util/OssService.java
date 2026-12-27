@@ -62,7 +62,7 @@ public class OssService {
     @Value("${xianguoji.upload.max-size-mb:10}")
     private int maxSizeMb;
 
-    public String upload(MultipartFile file, String dir, String ext, String contentType) {
+    public void validateImage(MultipartFile file, String ext, String contentType) {
         // S-10: 扩展名白名单校验
         if (ext == null || !ALLOWED_EXT.contains(ext.toLowerCase())) {
             log.warn("[S-10] 不支持的文件扩展名: ext={}", ext);
@@ -103,6 +103,10 @@ public class OssService {
         } catch (IOException e) {
             throw new BizException(ResultCode.INTERNAL_ERROR, "文件校验失败");
         }
+    }
+
+    public String upload(MultipartFile file, String dir, String ext, String contentType) {
+        validateImage(file,ext,contentType);
 
         // S-10: 文件名一律用 UUID，绝不使用用户传入名（防路径穿越和 XSS）
         String datePath = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy/MM/dd"));

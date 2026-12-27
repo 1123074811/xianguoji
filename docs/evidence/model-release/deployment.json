@@ -1,0 +1,55 @@
+{
+  "previous": "sha256:502c9d03ad7049ba4301f0692e7abc7a4d318fb2cda946f8ba519360fa83120c",
+  "services": {
+    "app": {
+      "image": "sha256:c930559ceb490d612161f3f0a6662e1a60afe1885ae5c4dc4156cbc8316adcd6",
+      "status": "healthy"
+    },
+    "merchant": {
+      "image": "sha256:400e5919736c04956cbaba437aeaca421d0661d77d8eba5e1de3dbfdf47fa5db",
+      "status": "healthy"
+    },
+    "user": {
+      "image": "sha256:d484db4669026c675096b99352612cf277862c3726e0363a297bca372db9357c",
+      "status": "healthy"
+    },
+    "intent": {
+      "image": "sha256:b4298a1634ad6a9e979e698ea495e438ff1575288231fb5bcebe8e90434a096d",
+      "status": "healthy"
+    },
+    "mysql": {
+      "image": "sha256:0255b469f0135a0236d672d60e3154ae2f4538b146744966d96440318cc822c6",
+      "status": "healthy"
+    },
+    "redis": {
+      "image": "sha256:6ba19c50b56777f5c11c58eff8ddb69d0d5f27ba131cffb63f180ccfd43c66af",
+      "status": "healthy"
+    }
+  },
+  "http": {
+    "http://127.0.0.1:5173/": {
+      "status": 200
+    },
+    "http://127.0.0.1:5174/chat": {
+      "status": 200
+    },
+    "http://127.0.0.1:18080/actuator/health": {
+      "status": 200,
+      "health": "UP"
+    },
+    "http://127.0.0.1:5173/api/pub/shop/info": {
+      "status": 200,
+      "code": 0
+    },
+    "http://127.0.0.1:5173/api/u/chat/session": {
+      "status": 401,
+      "code": 4010
+    },
+    "http://127.0.0.1:5174/api/admin/chat/rollout": {
+      "status": 401,
+      "code": 4010
+    }
+  },
+  "appToIntentHealth": "OK",
+  "mode": "RULES"
+}

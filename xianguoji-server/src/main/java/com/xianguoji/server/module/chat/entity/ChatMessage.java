@@ -14,6 +14,12 @@ public class ChatMessage {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long userId;
+    private String actorKind;
+    private String clientId;
+    private Long staffId;
+    private String cards;
+    private String requestHash;
+    private Long sessionVersion;
     /** 0=用户发送 1=商家回复 */
     private Integer senderType;
     /** text=文字 product=商品卡片 image=图片 */

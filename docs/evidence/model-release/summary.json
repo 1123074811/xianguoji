@@ -1,0 +1,98 @@
+{
+  "baseline": {
+    "correct": 13,
+    "total": 26,
+    "sendMs": {
+      "p50": 29.92,
+      "p95": 37.15
+    },
+    "replyMs": {
+      "p50": 47.575,
+      "p95": 66.04
+    }
+  },
+  "baseline-repeat": {
+    "correct": 13,
+    "total": 26,
+    "sendMs": {
+      "p50": 22.13,
+      "p95": 46.68
+    },
+    "replyMs": {
+      "p50": 45.425,
+      "p95": 69.74
+    }
+  },
+  "model": {
+    "correct": 26,
+    "total": 26,
+    "sendMs": {
+      "p50": 16.95,
+      "p95": 40.35
+    },
+    "replyMs": {
+      "p50": 55.105,
+      "p95": 109.09
+    }
+  },
+  "holdout-baseline": {
+    "correct": 4,
+    "total": 18,
+    "sendMs": {
+      "p50": 21.405,
+      "p95": 33.66
+    },
+    "replyMs": {
+      "p50": 37.14,
+      "p95": 49.71
+    }
+  },
+  "holdout-first": {
+    "correct": 11,
+    "total": 18,
+    "sendMs": {
+      "p50": 15.125,
+      "p95": 43.6
+    },
+    "replyMs": {
+      "p50": 38.325,
+      "p95": 115.05
+    }
+  },
+  "holdout-retest": {
+    "correct": 16,
+    "total": 18,
+    "sendMs": {
+      "p50": 16.635,
+      "p95": 38.61
+    },
+    "replyMs": {
+      "p50": 55.245,
+      "p95": 101.25
+    }
+  },
+  "holdout-model": {
+    "correct": 17,
+    "total": 18,
+    "sendMs": {
+      "p50": 15.0,
+      "p95": 38.3
+    },
+    "replyMs": {
+      "p50": 40.52,
+      "p95": 98.18
+    }
+  },
+  "before-wakeup": {
+    "correct": 26,
+    "total": 26,
+    "sendMs": {
+      "p50": 21.02,
+      "p95": 39.66
+    },
+    "replyMs": {
+      "p50": 222.19,
+      "p95": 278.39
+    }
+  }
+}

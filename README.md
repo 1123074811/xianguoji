@@ -451,6 +451,7 @@ docker compose up -d --no-build --wait
 | Java 17 后端 | http://127.0.0.1:18080/actuator/health |
 | MySQL 9.1 | 内部网络 mysql:3306，库名 xianguoji |
 | Redis 7 | 内部网络 redis:6379，启用 AOF |
+| 中文语义模型 | 仅后端通过隔离网络访问 intent:8000，默认规则接待 |
 
 用 `docker compose ps` 查看健康状态，`docker compose logs -f app` 查看后端日志。使用 `docker compose stop` 停止全部服务。日常运行无需启动 Windows 上的 Java、MySQL、Redis 或前端开发服务。
 
@@ -649,3 +650,11 @@ xianguoji:
 ## License
 
 本项目为课程/实训/内部开发项目。如需开源或商用，请先补充明确的 License 文件和版权说明。
+
+## 在线客服与本地智能助手
+
+新装数据库已包含客服表。已有旧版数据库需先备份并暂停写入，按版本顺序补齐缺失的 [客服增量迁移](database/migrations/V20261016__chat_support.sql) 和 [模型任务及灰度表](database/migrations/V20261017__chat_intent.sql)，每个脚本仅执行一次。已有 `chat_session` 表的 P2 库只执行后一个。请勿在已有库上重新导入初始化文件。升级后按上文首次构建命令重建镜像。
+
+登录后从「我的 → 在线客服」、商品详情或「咨询此订单」进入。需要人工时发送「转人工」，或点「找店员」并在对话中确认「申请人工客服」。申请后可继续留言，店员接单后开始人工服务。[查看流程和截图](docs/evidence/handoff-final/README.md)。最近一条订单、商品、优惠券或知识库答复下可以点「有帮助」或「没解决」。[查看连续追问和反馈复测](docs/evidence/recovery-final/README.md)。选购时可以说「第一款改成三盒」「预算改到25元」，助手会重新计算小计与差额。[查看商品追问复测](docs/evidence/refine-final/README.md)。商家以店主或管理员账号进入「在线客服」，勾选「在线值班」，选择待接待用户后点「接待咨询」。消费者知识库的草稿需审核发布才可用于回答。[查看消息与交易验收](docs/evidence/chat-acceptance/README.md)
+
+店主在「在线客服 → 模型与灰度」选择「模型辅助」，先填写内部买家 ID 并保持额外放量 0%。命中规则和已发布问答时直接回答，其余合规短句由本地 BGE 中文模型识别意图，无需云端密钥。可切回本地规则或纯人工。首次构建需下载经过 SHA-256 校验的固定版本模型，可通过 `MODEL_SOURCE` 指定镜像站，例如 `$env:MODEL_SOURCE='https://hf-mirror.com'`。日常启动沿用已构建的本机镜像。[P3、P4 实测与回退步骤](docs/evidence/model-release/README.md)

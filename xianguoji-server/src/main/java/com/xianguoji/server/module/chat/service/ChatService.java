@@ -6,6 +6,10 @@ import com.xianguoji.server.module.chat.vo.ChatMessageVO;
 import com.xianguoji.server.module.chat.vo.ChatUserVO;
 
 public interface ChatService {
+    String staffChange(Long uid, SupportDesk.Change change);
+    void read(Long uid, java.util.List<Long> ids, boolean admin);
+    PageVO<ChatMessageVO> history(Long uid,int page,int size,Long before,Long after,boolean admin);
+
 
     /** 用户发送消息 */
     ChatMessageVO sendMessage(Long uid, ChatSendDto dto);

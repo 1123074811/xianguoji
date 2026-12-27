@@ -1,0 +1,24 @@
+[
+  {
+    "path": "u/chat/messages?page=1&size=100",
+    "total": 201,
+    "returned": 100,
+    "firstId": 11,
+    "lastId": 110,
+    "latestId": 211,
+    "latestVisible": false,
+    "unreadBefore": 1,
+    "unreadAfter": 0
+  },
+  {
+    "path": "admin/chat/messages?page=1&size=200",
+    "total": 202,
+    "returned": 200,
+    "firstId": 11,
+    "lastId": 210,
+    "latestId": 212,
+    "latestVisible": false,
+    "unreadBefore": 1,
+    "unreadAfter": 0
+  }
+]

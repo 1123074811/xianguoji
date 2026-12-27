@@ -14,6 +14,12 @@ import java.time.LocalDateTime;
 public class ChatUserVO {
 
     private Long userId;
+    private String state;
+    private Long version;
+    private boolean mine;
+    private String reason;
+    private LocalDateTime queuedAt;
+    private String orderNo;
     private String nickname;
     private String avatar;
     private String lastMessage;

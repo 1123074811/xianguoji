@@ -1,0 +1,15 @@
+gate
+[INFO] Tests run: 200, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+merchant-test
+Test Files  5 passed (5)
+Tests  37 passed (37)
+user-test
+Test Files  5 passed (5)
+Tests  46 passed (46)
+build
+[INFO] BUILD SUCCESS
+merchant
+✓ built in 4.89s
+user
+DONE  Build complete.

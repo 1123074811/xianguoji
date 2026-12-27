@@ -1,11 +1,11 @@
 import { useUserStore } from '@/stores/user';
 import { API_BASE_URL } from '@/config/env';
 
-export function uploadImage(filePath: string): Promise<string> {
+export function uploadImage(filePath: string, chat=false): Promise<string> {
   return new Promise((resolve, reject) => {
     const userStore = useUserStore();
     uni.uploadFile({
-      url: API_BASE_URL + '/api/u/file/upload',
+      url: API_BASE_URL + (chat?'/api/u/chat/attachment':'/api/u/file/upload'),
       filePath,
       name: 'file',
       header: {

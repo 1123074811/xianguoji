@@ -1,0 +1,70 @@
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS internal list excludes other buyer at zero percent
+Measured model 26 / 26
+PASS internal account uses real local encoder and live order data
+Measured holdout-model 17 / 18
+PASS model product intent preserves local quantity and budget, rechecks follow-up
+PASS name, phone, verification code and uncontrolled text never sent to encoder
+PASS older configuration revision rejected
+PASS percentage cohort enabled independently of internal list
+PASS human handoff suppresses in-flight result and queue survives rollback
+PASS timeout returns clarification and manual option
+PASS switch to rules cancels in-flight model answer and keeps order lookup
+PASS manual mode queues new requests and can resume after policy change
+Browser visible ms 105
+PASS buyer received live semantic reply and owner rolled back in browser
+PASS per-user cap stops inference and order query stays available
+PASS order amount, payment, refund, coupon and inventory unchanged
+PASS multiple orders, switching, foreign order hidden and explicit binding denied
+PASS shop closed and reopened based on stored status
+PASS repriced second SKU from 12 to 14 to 16, subtotal 28 then over budget
+PASS live order, refund, delivery, pickup, shop, budget, quantity, disabled SKU and stock refresh
+PASS FAQ draft, publish, alias match and withdrawal
+PASS idempotent retry, changed payload conflict, 205 same-second messages, cursor and sparse read
+PASS offline queue and explicit on-duty presence
+PASS complaint, offline queue, dual claim, transfer, stale reply rejection, one notification and resume
+PASS buyer offline poll failed, staff reply unread, reconnect delivered once without reload
+PASS authenticated image round trip and attachment binding
+PASS browser: order navigation, product, handoff, reload, claim, reply, visible read, close, reopen, FAQ
+PASS wrong thread attachment denied and photo reuse rejected
+PASS consultation preserves stock, coupon, order, amount and refund count
+PASS browser: guest product details and reload
+PASS browser: buyer refund submitted
+PASS browser: campaign, chat and paid item revenue
+PASS goods inventory column and database both 8 before refund approval
+PASS browser: payment state from server overrides status=success after refund
+PASS browser: merchant approval and buyer sees refunded
+PASS order state 8 pay status 2
+PASS chat refund status and mock amount
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+PASS intent migration, identical fresh table definitions and default rules
+PASS migration preserves history and read flags, backfills closed and queued sessions
+PASS fresh chat schema, original seed messages and session rebuild
+PASS unchanged rows, read flags and checksums ['10', '10', '1']
+PASS Docker local started
+mvn
+[INFO] Tests run: 206, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+user-test
+      Tests  46 passed (46)
+merchant-test
+      Tests  37 passed (37)
+user
+DONE  Build complete.
+merchant
+✓ built in 5.04s

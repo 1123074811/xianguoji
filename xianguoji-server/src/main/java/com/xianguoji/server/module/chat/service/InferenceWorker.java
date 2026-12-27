@@ -1,0 +1,113 @@
+package com.xianguoji.server.module.chat.service;
+
+import com.xianguoji.server.module.chat.service.impl.ChatServiceImpl;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.util.concurrent.atomic.AtomicBoolean;
+
+@Service
+@RequiredArgsConstructor
+public class InferenceWorker {
+    private final JdbcTemplate db;
+    private final TransactionTemplate tx;
+    private final SupportDesk desk;
+    private final ChatRollout rollout;
+    private final IntentModel model;
+    private final ChatServiceImpl chat;
+    private final AtomicBoolean busy=new AtomicBoolean();
+    @Value("${CHAT_TRACE_DAYS:30}") private int retention;
+
+    record Job(long mid,long uid,long version,long revision,int attempts,String text,boolean expired) {}
+
+    // Fast path on commit. The poller also recovers interrupted work after a restart.
+    @Async
+    @TransactionalEventListener
+    public void submitted(ChatRollout.Pending pending) {
+        drain();
+    }
+
+    @Async
+    @Scheduled(fixedDelay=1000,initialDelay=3000)
+    public void drain() {
+        if (!busy.compareAndSet(false,true)) return;
+        try {
+            for (int i=0;i<8;i++) {
+                var job=tx.execute(status->claim());
+                if (job==null) break;
+                long start=System.nanoTime();
+                var result=model.predict(job.text());
+                int elapsed=(int)((System.nanoTime()-start)/1_000_000);
+                tx.executeWithoutResult(status->finish(job,result,elapsed));
+            }
+        } finally { busy.set(false); }
+    }
+
+    private Job claim() {
+        var rows=db.query("""
+                SELECT message_id,user_id,session_version,revision,attempts,
+                (SELECT content FROM chat_message WHERE id=message_id AND actor_kind='BUYER'),
+                created_at<NOW(3)-INTERVAL 30 SECOND
+                FROM chat_inference WHERE outcome='PENDING'
+                OR (outcome='RUNNING' AND updated_at<NOW(3)-INTERVAL 10 SECOND)
+                ORDER BY message_id LIMIT 1 FOR UPDATE SKIP LOCKED""",
+                (r,i)->new Job(r.getLong(1),r.getLong(2),r.getLong(3),r.getLong(4),r.getInt(5),r.getString(6),r.getBoolean(7)));
+        if (rows.isEmpty()) return null;
+        Job job=rows.get(0);
+        var p=rollout.current(true);
+        String skip=null;
+        if (p.revision()!=job.revision() || !p.allows(job.uid())) skip="ROLLBACK";
+        else if (job.expired() || job.attempts()>=2) skip="EXPIRED";
+        else if (!active(job)) skip="STALE";
+        else if (!rollout.reserve(job.uid())) skip="LIMIT";
+        if (skip!=null) {
+            complete(job,skip,null,null);
+            return null;
+        }
+        db.update("UPDATE chat_inference SET outcome='RUNNING',attempts=attempts+1 WHERE message_id=?",job.mid());
+        return job;
+    }
+
+    private boolean active(Job job) {
+        return db.queryForObject("""
+                SELECT COUNT(*) FROM chat_session WHERE user_id=? AND state='AI_ACTIVE'
+                AND version=? AND last_id=? FOR UPDATE""",Integer.class,job.uid(),job.version(),job.mid())==1;
+    }
+
+    private void finish(Job job,IntentModel.Result result,int elapsed) {
+        var attempts=db.queryForList("""
+                SELECT attempts FROM chat_inference WHERE message_id=? AND outcome='RUNNING' FOR UPDATE""",
+                Integer.class,job.mid());
+        if (attempts.isEmpty() || attempts.get(0)!=job.attempts()+1) return;
+        complete(job,result.outcome(),result.prediction(),elapsed);
+    }
+
+    private void complete(Job job,String outcome,IntentModel.Prediction prediction,Integer elapsed) {
+        var p=rollout.current(true);
+        var session=desk.current(job.uid(),true);
+        if (!active(job)) outcome="STALE";
+        else {
+            if (p.revision()!=job.revision()) outcome="ROLLBACK";
+            String question="MATCH".equals(outcome)?IntentModel.question(prediction.intent(),job.text()):"";
+            if ("MATCH".equals(outcome) && question.isEmpty()) outcome="UNCERTAIN";
+            chat.finishInference(job.uid(),session,question,"HUMAN".equals(p.mode()));
+        }
+        db.update("""
+                UPDATE chat_inference SET outcome=?,intent=?,model=?,elapsed_ms=? WHERE message_id=?""",
+                outcome,prediction==null?null:prediction.intent().name(),prediction==null?null:prediction.version(),
+                elapsed,job.mid());
+    }
+
+    @Scheduled(cron="0 25 3 * * ?")
+    public void purge() {
+        db.update("""
+                DELETE FROM chat_inference WHERE created_at<CURRENT_DATE-INTERVAL ? DAY
+                AND outcome NOT IN ('PENDING','RUNNING')""",Math.max(1,retention));
+    }
+}

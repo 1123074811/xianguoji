@@ -14,6 +14,7 @@ public class Message {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long userId;
+    private Long chatMessageId;
     private Integer type;
     private String title;
     private String content;

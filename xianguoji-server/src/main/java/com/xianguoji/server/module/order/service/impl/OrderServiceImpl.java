@@ -474,7 +474,7 @@ public class OrderServiceImpl implements OrderService {
     public String applyRefund(Long uid, RefundApplyDto dto) {
         Order order = getOrderForUpdate(dto.getOrderNo());
         if (!order.getUserId().equals(uid)) throw new BizException(ResultCode.ACCESS_DENIED);
-        if (!isRefundableStatus(order.getStatus())) {
+        if (!OrderStatus.isRefundableStatus(order.getStatus())) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "订单状态不允许退款");
         }
 
@@ -917,15 +917,6 @@ public class OrderServiceImpl implements OrderService {
             case "aftersale" -> wrapper.in(Order::getStatus,
                     OrderStatus.REFUNDING.getCode(), OrderStatus.REFUNDED.getCode());
         }
-    }
-
-    private boolean isRefundableStatus(Integer status) {
-        if (status == null) return false;
-        return status == OrderStatus.PENDING_ACCEPT.getCode()
-                || status == OrderStatus.PREPARING.getCode()
-                || status == OrderStatus.DELIVERING.getCode()
-                || status == OrderStatus.PENDING_PICKUP.getCode()
-                || status == OrderStatus.COMPLETED.getCode();
     }
 
     private OrderVO toOrderVO(Order order) {

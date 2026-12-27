@@ -147,6 +147,91 @@ UNLOCK TABLES;
 -- Table structure for table `chat_message`
 --
 
+DROP TABLE IF EXISTS `chat_inference`;
+DROP TABLE IF EXISTS `chat_rollout`;
+DROP TABLE IF EXISTS `chat_session`;
+DROP TABLE IF EXISTS `chat_event`;
+DROP TABLE IF EXISTS `support_faq`;
+DROP TABLE IF EXISTS `chat_attachment`;
+CREATE TABLE `chat_attachment` (
+  id char(36) NOT NULL PRIMARY KEY,
+  user_id bigint NOT NULL,
+  staff_id bigint DEFAULT NULL,
+  mime varchar(24) NOT NULL,
+  payload mediumblob NOT NULL,
+  message_id bigint DEFAULT NULL,
+  created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_pending (message_id,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `chat_rollout` (
+  revision bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  mode varchar(10) NOT NULL,
+  percentage int NOT NULL,
+  testers varchar(1000) NOT NULL,
+  staff_id bigint NOT NULL,
+  created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `chat_inference` (
+  message_id bigint NOT NULL PRIMARY KEY,
+  user_id bigint NOT NULL,
+  session_version bigint NOT NULL,
+  revision bigint NOT NULL,
+  outcome varchar(24) NOT NULL,
+  attempts int NOT NULL DEFAULT 0,
+  intent varchar(16) DEFAULT NULL,
+  model varchar(48) DEFAULT NULL,
+  elapsed_ms int DEFAULT NULL,
+  created_at datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  KEY idx_pending (outcome,updated_at),
+  KEY idx_user_time (user_id,created_at),
+  KEY idx_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `chat_session` (
+  user_id bigint NOT NULL PRIMARY KEY,
+  state varchar(20) NOT NULL DEFAULT 'AI_ACTIVE',
+  version bigint NOT NULL DEFAULT 0,
+  staff_id bigint DEFAULT NULL,
+  queued_at datetime DEFAULT NULL,
+  reason varchar(128) DEFAULT NULL,
+  order_no varchar(48) DEFAULT NULL,
+  recommendations text DEFAULT NULL,
+  last_id bigint DEFAULT NULL,
+  updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_queue (state,queued_at),
+  KEY idx_staff (staff_id,state),
+  KEY idx_last (last_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `chat_event` (
+  id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id bigint NOT NULL,
+  version bigint NOT NULL,
+  action varchar(24) NOT NULL,
+  operator_id bigint DEFAULT NULL,
+  target_id bigint DEFAULT NULL,
+  created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_transition (user_id,version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `support_faq` (
+  id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  question varchar(120) NOT NULL,
+  aliases varchar(255) NOT NULL DEFAULT '',
+  answer varchar(1000) NOT NULL,
+  source varchar(150) NOT NULL,
+  status varchar(16) NOT NULL DEFAULT 'DRAFT',
+  version int NOT NULL DEFAULT 1,
+  author_id bigint NOT NULL,
+  reviewer_id bigint DEFAULT NULL,
+  valid_until date DEFAULT NULL,
+  updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_public (status,valid_until)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 DROP TABLE IF EXISTS `chat_message`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -164,7 +249,15 @@ CREATE TABLE `chat_message` (
   `update_by` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_user_id` (`user_id`),
-  KEY `idx_user_sender_read` (`user_id`,`sender_type`,`is_read`)
+  KEY `idx_user_sender_read` (`user_id`,`sender_type`,`is_read`),
+  actor_kind varchar(12) DEFAULT NULL,
+  client_id varchar(80) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  staff_id bigint DEFAULT NULL,
+  cards text DEFAULT NULL,
+  request_hash char(64) DEFAULT NULL,
+  session_version bigint DEFAULT NULL,
+  UNIQUE KEY uq_client (user_id,sender_type,client_id),
+  KEY idx_chat_cursor (user_id,id)
 ) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='聊天消息';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -174,9 +267,15 @@ CREATE TABLE `chat_message` (
 
 LOCK TABLES `chat_message` WRITE;
 /*!40000 ALTER TABLE `chat_message` DISABLE KEYS */;
-INSERT INTO `chat_message` VALUES (1,3,0,'product','商品咨询',3,NULL,1,'2026-05-07 13:55:23',3,3),(2,3,0,'text','你好',NULL,NULL,1,'2026-05-07 13:55:38',3,3),(3,3,1,'text','你好怎么了？',NULL,NULL,1,'2026-05-07 14:01:47',1,1),(4,3,0,'product','商品咨询',15,NULL,1,'2026-05-07 14:28:59',3,3),(5,3,0,'product','商品咨询',24,NULL,1,'2026-05-07 14:36:28',3,3),(6,3,0,'product','商品咨询',24,NULL,1,'2026-05-07 14:37:39',3,3),(7,3,0,'text','你好',NULL,NULL,1,'2026-05-07 14:37:39',3,3),(8,3,0,'image','[图片]',NULL,'[\"https://ojc-xianguoji.oss-cn-beijing.aliyuncs.com/user/2026/05/07/0420793e97314915ac0c44e160693a18.jpg\"]',1,'2026-05-07 14:37:52',3,3),(9,3,0,'text','这个怎么和商品描述不一样',NULL,NULL,1,'2026-05-07 14:38:04',3,3),(10,3,1,'text','您稍等',NULL,NULL,1,'2026-05-07 14:44:57',1,1);
+INSERT INTO `chat_message` (`id`,`user_id`,`sender_type`,`msg_type`,`content`,`product_id`,`images`,`is_read`,`created_at`,`create_by`,`update_by`) VALUES (1,3,0,'product','商品咨询',3,NULL,1,'2026-05-07 13:55:23',3,3),(2,3,0,'text','你好',NULL,NULL,1,'2026-05-07 13:55:38',3,3),(3,3,1,'text','你好怎么了？',NULL,NULL,1,'2026-05-07 14:01:47',1,1),(4,3,0,'product','商品咨询',15,NULL,1,'2026-05-07 14:28:59',3,3),(5,3,0,'product','商品咨询',24,NULL,1,'2026-05-07 14:36:28',3,3),(6,3,0,'product','商品咨询',24,NULL,1,'2026-05-07 14:37:39',3,3),(7,3,0,'text','你好',NULL,NULL,1,'2026-05-07 14:37:39',3,3),(8,3,0,'image','[图片]',NULL,'[\"https://ojc-xianguoji.oss-cn-beijing.aliyuncs.com/user/2026/05/07/0420793e97314915ac0c44e160693a18.jpg\"]',1,'2026-05-07 14:37:52',3,3),(9,3,0,'text','这个怎么和商品描述不一样',NULL,NULL,1,'2026-05-07 14:38:04',3,3),(10,3,1,'text','您稍等',NULL,NULL,1,'2026-05-07 14:44:57',1,1);
 /*!40000 ALTER TABLE `chat_message` ENABLE KEYS */;
 UNLOCK TABLES;
+
+INSERT INTO chat_session (user_id, last_id, state, queued_at, reason)
+SELECT user_id, MAX(id), IF(SUM(sender_type=0 AND is_read=0)>0,'QUEUED','CLOSED'),
+       MIN(IF(sender_type=0 AND is_read=0,created_at,NULL)), '历史咨询'
+FROM chat_message GROUP BY user_id;
+
 
 --
 -- Table structure for table `coupon`
@@ -576,7 +675,9 @@ CREATE TABLE `message` (
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_user_type` (`user_id`,`type`),
-  KEY `idx_is_read` (`is_read`)
+  KEY `idx_is_read` (`is_read`),
+  chat_message_id bigint DEFAULT NULL,
+  UNIQUE KEY uq_chat_notification (chat_message_id)
 ) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户消息';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -586,7 +687,7 @@ CREATE TABLE `message` (
 
 LOCK TABLES `message` WRITE;
 /*!40000 ALTER TABLE `message` DISABLE KEYS */;
-INSERT INTO `message` VALUES (1,0,1,'系统维护通知','5月5日凌晨2:00-4:00进行系统维护，届时无法下单',NULL,1,'2026-05-03 18:00:00'),(2,1,1,'欢迎注册鲜果记','新用户首单立减10元，快去选购吧！','/pages/index/index',1,'2026-04-28 10:00:00'),(3,1,2,'订单已接单','您的订单 XG20260501002 商家已接单，正在备货中','/pagesB/order-detail/index?orderNo=XG20260501002',0,'2026-05-01 10:10:00'),(4,1,2,'配送中','您的订单 XG20260430004 已由配送员小王取货出发','/pagesB/order-detail/index?orderNo=XG20260430004',1,'2026-04-30 14:00:00'),(5,1,2,'自提码','您的自提订单 XG20260430005 自提码为 A3F2','/pagesB/order-detail/index?orderNo=XG20260430005',1,'2026-04-30 11:30:00'),(6,0,3,'限时拼团开启','阳光玫瑰葡萄2人团低至25.9元，快来参团！','/pagesC/group-buy/index',1,'2026-05-01 08:00:00'),(7,1,3,'优惠券到账','您有一张9折券即将到期，快去使用吧','/pages/index/index',0,'2026-06-20 10:00:00'),(8,1,4,'拼团成功','您参与的草莓3人团已成功，即将发货','/pagesB/order-detail/index?orderNo=XG20260425010',1,'2026-04-25 10:30:00'),(9,1,4,'还差1人成团','您发起的葡萄2人团还差1人，快邀请好友吧','/pagesC/group-buy/index',0,'2026-05-01 10:05:00'),(10,3,6,'客服回复','您稍等','/pagesC/chat/index',1,'2026-05-07 14:44:57');
+INSERT INTO `message` (`id`,`user_id`,`type`,`title`,`content`,`link_url`,`is_read`,`created_at`) VALUES (1,0,1,'系统维护通知','5月5日凌晨2:00-4:00进行系统维护，届时无法下单',NULL,1,'2026-05-03 18:00:00'),(2,1,1,'欢迎注册鲜果记','新用户首单立减10元，快去选购吧！','/pages/index/index',1,'2026-04-28 10:00:00'),(3,1,2,'订单已接单','您的订单 XG20260501002 商家已接单，正在备货中','/pagesB/order-detail/index?orderNo=XG20260501002',0,'2026-05-01 10:10:00'),(4,1,2,'配送中','您的订单 XG20260430004 已由配送员小王取货出发','/pagesB/order-detail/index?orderNo=XG20260430004',1,'2026-04-30 14:00:00'),(5,1,2,'自提码','您的自提订单 XG20260430005 自提码为 A3F2','/pagesB/order-detail/index?orderNo=XG20260430005',1,'2026-04-30 11:30:00'),(6,0,3,'限时拼团开启','阳光玫瑰葡萄2人团低至25.9元，快来参团！','/pagesC/group-buy/index',1,'2026-05-01 08:00:00'),(7,1,3,'优惠券到账','您有一张9折券即将到期，快去使用吧','/pages/index/index',0,'2026-06-20 10:00:00'),(8,1,4,'拼团成功','您参与的草莓3人团已成功，即将发货','/pagesB/order-detail/index?orderNo=XG20260425010',1,'2026-04-25 10:30:00'),(9,1,4,'还差1人成团','您发起的葡萄2人团还差1人，快邀请好友吧','/pagesC/group-buy/index',0,'2026-05-01 10:05:00'),(10,3,6,'客服回复','您稍等','/pagesC/chat/index',1,'2026-05-07 14:44:57');
 /*!40000 ALTER TABLE `message` ENABLE KEYS */;
 UNLOCK TABLES;
 

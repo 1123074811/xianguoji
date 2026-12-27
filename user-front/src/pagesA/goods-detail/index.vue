@@ -288,6 +288,7 @@ const now = ref(Date.now());
 let activityTimer: ReturnType<typeof setInterval> | null = null;
 
 const activeSkuId = ref(0);
+let requestedSku = 0;
 
 const activeSku = computed(() => {
   if (!goods.value) return null;
@@ -338,7 +339,8 @@ async function loadDetail() {
     isFavorite.value = detail.isFavorite;
     // 设置默认SKU
     const defaultSku = detail.skuList.find(s => s.isDefault === 1) || detail.skuList[0];
-    if (defaultSku) activeSkuId.value = defaultSku.id;
+    if (detail.skuList?.some(item => item.id === requestedSku)) activeSkuId.value = requestedSku;
+    else if (defaultSku) activeSkuId.value = defaultSku.id;
 
     // 并行加载评价、配送设置、拼团活动
     const [reviewList, ds, gb] = await Promise.all([
@@ -359,6 +361,7 @@ async function loadDetail() {
 }
 
 onLoad((options) => {
+  requestedSku = Number(options?.skuId || 0);
   const id = Number(options?.id || options?.productId);
   if (!Number.isSafeInteger(id) || id <= 0) {
     loadError.value = '商品链接无效';
@@ -406,15 +409,8 @@ function goToChat() {
   const p = goods.value;
   const sku = activeSku.value;
   const params: string[] = [];
-  if (p) {
-    params.push(`productId=${p.id}`);
-    params.push(`productName=${encodeURIComponent(p.name)}`);
-    if (p.mainImage) params.push(`productImage=${encodeURIComponent(p.mainImage)}`);
-    if (sku) {
-      params.push(`productPrice=${encodeURIComponent(sku.price)}`);
-      if (sku.specName) params.push(`productSpec=${encodeURIComponent(sku.specName)}`);
-    }
-  }
+  if (p) params.push(`productId=${p.id}`);
+  if (sku) params.push(`skuId=${sku.id}`);
   uni.navigateTo({ url: `/pagesC/chat/index${params.length ? '?' + params.join('&') : ''}` });
 }
 

@@ -20,6 +20,15 @@ public enum OrderStatus {
     private final int code;
     private final String desc;
 
+    public static boolean isRefundableStatus(Integer status) {
+        if (status == null) return false;
+        return status == OrderStatus.PENDING_ACCEPT.getCode()
+                || status == OrderStatus.PREPARING.getCode()
+                || status == OrderStatus.DELIVERING.getCode()
+                || status == OrderStatus.PENDING_PICKUP.getCode()
+                || status == OrderStatus.COMPLETED.getCode();
+    }
+
     public static OrderStatus of(int code) {
         for (OrderStatus s : values()) {
             if (s.code == code) return s;

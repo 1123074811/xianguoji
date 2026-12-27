@@ -19,6 +19,10 @@ import com.xianguoji.server.module.user.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import com.xianguoji.server.module.chat.service.ChatRollout;
+import com.xianguoji.server.module.chat.service.SupportDesk;
+import com.xianguoji.server.module.chat.service.SupportRules;
+import org.junit.jupiter.api.BeforeEach;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -57,6 +61,29 @@ class ChatServiceImplTest {
     @Mock
     private MessageMapper messageMapper;
 
+    @Mock private SupportDesk desk;
+    @Mock private SupportRules rules;
+    @Mock private ChatRollout rollout;
+
+    @BeforeEach
+    void setupConversation() {
+        var builder=new org.apache.ibatis.builder.MapperBuilderAssistant(
+                new com.baomidou.mybatisplus.core.MybatisConfiguration(),"test");
+        for (var type : List.of(ChatMessage.class,Message.class))
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(builder,type);
+        lenient().when(desk.staff()).thenReturn(1L);
+        lenient().when(desk.current(anyLong(),eq(true))).thenReturn(
+                new SupportDesk.Session("AI_ACTIVE",0,null,null,null));
+        lenient().when(chatMessageMapper.insert(any(ChatMessage.class))).thenAnswer(invocation -> {
+            invocation.<ChatMessage>getArgument(0).setId(1L);
+            return 1;
+        });
+    }
+
+    private void accept(long uid) {
+        when(desk.current(uid,true)).thenReturn(new SupportDesk.Session("HUMAN_ACTIVE",1,1L,null,null));
+    }
+
     @InjectMocks
     private ChatServiceImpl chatService;
 
@@ -70,7 +97,6 @@ class ChatServiceImplTest {
         dto.setMsgType("text");
         dto.setContent("你好，请问有货吗？");
 
-        when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
         when(userMapper.selectById(anyLong())).thenReturn(createUser(1L, "测试用户"));
 
         // Act
@@ -96,7 +122,6 @@ class ChatServiceImplTest {
         dto.setMsgType("product");
         dto.setProductId(100L);
 
-        when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
         when(userMapper.selectById(anyLong())).thenReturn(createUser(1L, "测试用户"));
         when(productMapper.selectById(100L)).thenReturn(createProduct(100L, "红富士苹果"));
 
@@ -119,10 +144,10 @@ class ChatServiceImplTest {
     void sendMessage_shouldInsertImageMessage_whenImagesProvided() {
         // Arrange
         ChatSendDto dto = new ChatSendDto();
+        accept(1L);
         dto.setMsgType("image");
-        dto.setImages(List.of("https://img.test.com/1.jpg"));
+        dto.setImages(List.of("chat:12345678-0000-0000-0000-000000000000"));
 
-        when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
         when(userMapper.selectById(anyLong())).thenReturn(createUser(1L, "测试用户"));
 
         // Act
@@ -205,11 +230,11 @@ class ChatServiceImplTest {
         dto.setMsgType("text");
         dto.setContent("好的，有货的");
 
-        when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
         when(messageMapper.insert(any(Message.class))).thenReturn(1);
         when(staffMapper.selectById(anyLong())).thenReturn(createStaff(1L, "客服小王"));
 
         // Act
+        accept(100L);
         var result = chatService.replyMessage(100L, dto);
 
         // Assert
@@ -242,7 +267,6 @@ class ChatServiceImplTest {
         defaultSku.setPrice(java.math.BigDecimal.valueOf(9.90));
         defaultSku.setSpecName("500g/份");
 
-        when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
         when(userMapper.selectById(anyLong())).thenReturn(createUser(1L, "测试用户"));
         when(productMapper.selectById(100L)).thenReturn(product);
         when(productSkuMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(defaultSku);
@@ -268,7 +292,6 @@ class ChatServiceImplTest {
         dto.setMsgType("text");
         dto.setContent("你好");
 
-        when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
         when(userMapper.selectById(1L)).thenReturn(createUser(1L, "测试用户"));
 
         // Act
@@ -295,7 +318,6 @@ class ChatServiceImplTest {
         userNoAvatar.setNickname("无头像用户");
         userNoAvatar.setAvatar(null);
 
-        when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
         when(userMapper.selectById(1L)).thenReturn(userNoAvatar);
 
         // Act
@@ -317,11 +339,11 @@ class ChatServiceImplTest {
         dto.setMsgType("text");
         dto.setContent("好的，有货的");
 
-        when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
         when(messageMapper.insert(any(Message.class))).thenReturn(1);
         when(staffMapper.selectById(1L)).thenReturn(createStaff(1L, "客服小王"));
 
         // Act
+        accept(100L);
         var result = chatService.replyMessage(100L, dto);
 
         // Assert - senderType=1, senderAvatar 应为 Staff 头像
@@ -345,11 +367,11 @@ class ChatServiceImplTest {
         staffNoAvatar.setName("无头像客服");
         staffNoAvatar.setAvatar(null);
 
-        when(chatMessageMapper.insert(any(ChatMessage.class))).thenReturn(1);
         when(messageMapper.insert(any(Message.class))).thenReturn(1);
         when(staffMapper.selectById(1L)).thenReturn(staffNoAvatar);
 
         // Act
+        accept(100L);
         var result = chatService.replyMessage(100L, dto);
 
         // Assert
@@ -369,6 +391,7 @@ class ChatServiceImplTest {
 
     private Product createProduct(Long id, String name) {
         Product product = new Product();
+        product.setStatus(1);
         product.setId(id);
         product.setName(name);
         product.setMainImage("https://img.test.com/apple.jpg");

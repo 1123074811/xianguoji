@@ -72,7 +72,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, watch } from 'vue'
+import { onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from '@/utils/toast'
 import { useWebSocket } from '@/composables/useWebSocket'
@@ -97,7 +97,7 @@ async function toggleOpenStatus() {
   }
 }
 
-const menus = [
+const menus = computed(() => [
   { name: '控制面板', path: '/dashboard', icon: 'dashboard' },
   { name: '订单管理', path: '/orders', icon: 'shopping_cart' },
   { name: '商品管理', path: '/goods', icon: 'inventory_2' },
@@ -107,7 +107,7 @@ const menus = [
   { name: '在线客服', path: '/chat', icon: 'support_agent' },
   { name: '配送设置', path: '/shipping', icon: 'local_shipping' },
   { name: '系统设置', path: '/settings', icon: 'settings' }
-]
+].filter(menu=>menu.path!=='/chat' || ['admin','owner'].includes(adminStore.staffRole)))
 
 const isActive = (path: string) => {
   return route.path.startsWith(path)

@@ -90,6 +90,7 @@
         </view>
       </view>
 
+      <view v-if="order" class="card" style="text-align:center;color:#28783e;font-weight:600" @tap="consultOrder">咨询此订单</view>
       <!-- Order Info -->
       <view class="info-card card" v-if="order">
         <view class="row">
@@ -133,6 +134,9 @@ function statusText(s?: number) {
 
 const order = ref<OrderVO | null>(null);
 const orderNo = ref('');
+function consultOrder() {
+  uni.navigateTo({url: '/pagesC/chat/index?orderNo=' + encodeURIComponent(orderNo.value)});
+}
 const now = ref(Date.now());
 let timer: any = null;
 

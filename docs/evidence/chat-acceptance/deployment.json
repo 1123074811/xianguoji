@@ -1,0 +1,48 @@
+{
+  "services": {
+    "app": {
+      "imageId": "sha256:502c9d03ad7049ba4301f0692e7abc7a4d318fb2cda946f8ba519360fa83120c",
+      "health": "healthy"
+    },
+    "merchant": {
+      "imageId": "sha256:a7f5c95d48cb0aac8e745fa846bef5eda405898b2ec9d91bd8f6a27143377047",
+      "health": "healthy"
+    },
+    "user": {
+      "imageId": "sha256:bf96550ee84a58792210fdddf124038f0242fea677b653845a5fd8f3e6ce1385",
+      "health": "healthy"
+    },
+    "mysql": {
+      "imageId": "sha256:0255b469f0135a0236d672d60e3154ae2f4538b146744966d96440318cc822c6",
+      "health": "healthy"
+    },
+    "redis": {
+      "imageId": "sha256:6ba19c50b56777f5c11c58eff8ddb69d0d5f27ba131cffb63f180ccfd43c66af",
+      "health": "healthy"
+    }
+  },
+  "requests": {
+    "http://127.0.0.1:18080/actuator/health": {
+      "http": 200,
+      "status": "UP"
+    },
+    "http://127.0.0.1:5173/": {
+      "http": 200
+    },
+    "http://127.0.0.1:5174/chat": {
+      "http": 200
+    },
+    "http://127.0.0.1:5173/api/pub/shop/info": {
+      "http": 200,
+      "code": 0
+    },
+    "http://127.0.0.1:5173/api/u/chat/session": {
+      "http": 401,
+      "code": 4010
+    },
+    "http://127.0.0.1:5174/api/admin/chat/users": {
+      "http": 401,
+      "code": 4010
+    }
+  }
+}

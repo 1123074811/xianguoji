@@ -1,0 +1,189 @@
+{
+  "image": "xianguoji-server:handoff",
+  "correct": 26,
+  "total": 26,
+  "samples": [
+    {
+      "query": "我买的东西现在在哪儿",
+      "expected": "ORDER",
+      "actual": "ORDER",
+      "sendMs": 18.77,
+      "replyMs": 108.74
+    },
+    {
+      "query": "小哥出发了吗",
+      "expected": "ORDER",
+      "actual": "ORDER",
+      "sendMs": 19.35,
+      "replyMs": 42.04
+    },
+    {
+      "query": "退的钱啥时候能到账",
+      "expected": "REFUND",
+      "actual": "REFUND",
+      "sendMs": 18.24,
+      "replyMs": 88.77
+    },
+    {
+      "query": "钱退回来了吗",
+      "expected": "REFUND",
+      "actual": "REFUND",
+      "sendMs": 19.75,
+      "replyMs": 89.53
+    },
+    {
+      "query": "你们晚上几点打烊呀",
+      "expected": "HOURS",
+      "actual": "HOURS",
+      "sendMs": 21.53,
+      "replyMs": 99.23
+    },
+    {
+      "query": "今天还接单吗",
+      "expected": "HOURS",
+      "actual": "HOURS",
+      "sendMs": 15.63,
+      "replyMs": 89.12
+    },
+    {
+      "query": "我自己去哪里拿",
+      "expected": "PICKUP",
+      "actual": "PICKUP",
+      "sendMs": 14.85,
+      "replyMs": 82.16
+    },
+    {
+      "query": "去哪儿领货",
+      "expected": "PICKUP",
+      "actual": "PICKUP",
+      "sendMs": 13.02,
+      "replyMs": 75.14
+    },
+    {
+      "query": "送上门收多少",
+      "expected": "DELIVERY",
+      "actual": "DELIVERY",
+      "sendMs": 13.47,
+      "replyMs": 83.99
+    },
+    {
+      "query": "满多少能免费送",
+      "expected": "DELIVERY",
+      "actual": "DELIVERY",
+      "sendMs": 11.53,
+      "replyMs": 72.07
+    },
+    {
+      "query": "我还有抵用券吗",
+      "expected": "COUPON",
+      "actual": "COUPON",
+      "sendMs": 14.27,
+      "replyMs": 24.16
+    },
+    {
+      "query": "代金券怎么使",
+      "expected": "COUPON",
+      "actual": "COUPON",
+      "sendMs": 18.19,
+      "replyMs": 78.38
+    },
+    {
+      "query": "有啥好吃的",
+      "expected": "PRODUCT",
+      "actual": "PRODUCT",
+      "sendMs": 11.22,
+      "replyMs": 82.33
+    },
+    {
+      "query": "帮我挑点值得买的",
+      "expected": "PRODUCT",
+      "actual": "PRODUCT",
+      "sendMs": 13.4,
+      "replyMs": 75.78
+    },
+    {
+      "query": "今天会下雨吗",
+      "expected": "UNKNOWN",
+      "actual": "UNKNOWN",
+      "sendMs": 21.66,
+      "replyMs": 47.65
+    },
+    {
+      "query": "讲个笑话吧",
+      "expected": "UNKNOWN",
+      "actual": "UNKNOWN",
+      "sendMs": 14.13,
+      "replyMs": 23.52
+    },
+    {
+      "query": "这笔钱呢",
+      "expected": "UNKNOWN",
+      "actual": "UNKNOWN",
+      "sendMs": 13.47,
+      "replyMs": 101.6
+    },
+    {
+      "query": "有折扣吗",
+      "expected": "UNKNOWN",
+      "actual": "UNKNOWN",
+      "sendMs": 25.15,
+      "replyMs": 37.11
+    },
+    {
+      "query": "帮我看看",
+      "expected": "UNKNOWN",
+      "actual": "UNKNOWN",
+      "sendMs": 17.06,
+      "replyMs": 38.06
+    },
+    {
+      "query": "查订单",
+      "expected": "ORDER",
+      "actual": "ORDER",
+      "sendMs": 30.46,
+      "replyMs": 40.65
+    },
+    {
+      "query": "退款进度",
+      "expected": "REFUND",
+      "actual": "REFUND",
+      "sendMs": 17.56,
+      "replyMs": 27.64
+    },
+    {
+      "query": "营业时间",
+      "expected": "HOURS",
+      "actual": "HOURS",
+      "sendMs": 15.15,
+      "replyMs": 34.57
+    },
+    {
+      "query": "自提点",
+      "expected": "PICKUP",
+      "actual": "PICKUP",
+      "sendMs": 13.83,
+      "replyMs": 23.38
+    },
+    {
+      "query": "配送与自提",
+      "expected": "DELIVERY",
+      "actual": "DELIVERY",
+      "sendMs": 12.99,
+      "replyMs": 22.44
+    },
+    {
+      "query": "优惠券怎么用",
+      "expected": "COUPON",
+      "actual": "COUPON",
+      "sendMs": 24.17,
+      "replyMs": 44.42
+    },
+    {
+      "query": "推荐水果",
+      "expected": "PRODUCT",
+      "actual": "PRODUCT",
+      "sendMs": 14.31,
+      "replyMs": 23.99
+    }
+  ]
+}

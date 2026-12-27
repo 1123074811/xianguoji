@@ -121,7 +121,7 @@ def redis(*args):
 
 def sql(query):
     return compose('exec','-T','mysql','sh','-c',
-                   'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -uroot -N xianguoji -e "$1"', 'test', query)
+                   'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql --default-character-set=utf8mb4 -uroot -N xianguoji -e "$1"', 'test', query)
 
 def api(path, data=None, token=None):
     headers = {'Content-Type':'application/json', 'User-Agent':'XGJ-Integration-Test/1.0'}
@@ -235,10 +235,15 @@ def browser_refund(no, user, staff_login):
                 seller.screenshot(path=output/'dashboard.png',full_page=True)
             print('PASS browser: campaign, chat and paid item revenue',flush=True)
             seller.get_by_role('button',name=re.compile('查看商品')).click()
+            seller.wait_for_url('**/goods')
+            seller.get_by_role('columnheader',name='库存',exact=True).wait_for()
             goods_row = seller.locator('tbody tr').filter(has_text='Test product')
             goods_row.wait_for()
             goods_row.get_by_text('nutrition', exact=True).wait_for(state='attached')
-            assert '8 件' in goods_row.inner_text() and goods_row.locator('td.text-error').count() == 0
+            stock = goods_row.locator('td').nth(3).inner_text().strip()
+            assert stock == '8 件' and goods_row.locator('td.text-error').count() == 0, goods_row.inner_text()
+            assert sql('SELECT total_stock FROM product WHERE id=1') == '8'
+            print('PASS goods inventory column and database both 8 before refund approval',flush=True)
             if evidence:
                 seller.screenshot(path=output/'goods.png')
             seller.goto(staff_url+'/reports',wait_until='domcontentloaded')
@@ -346,6 +351,17 @@ def checkout():
     assert api('admin/stat/analysis/customer-segments',token=staff)['avgLtv'] == 17
     api('admin/order/'+no+'/accept',{},staff)
     state(2,1)
+    if os.environ.get('TEST_INTENT') == 'baseline':
+        from intent_e2e import evaluate,HOLDOUT
+        evaluate(api,user,'baseline')
+        evaluate(api,user,'holdout-baseline',HOLDOUT)
+        return
+    if os.environ.get('TEST_INTENT') == 'model':
+        from intent_e2e import exercise
+        exercise(api,sql,compose,user,staff_login,customer['id'],browser_mode)
+    if os.environ.get('TEST_CHAT') == '1':
+        from chat_e2e import verify_chat
+        verify_chat(api, sql, redis, compose, no, user, staff_login, browser_mode)
     if browser_mode:
         refund = browser_refund(no, user, staff_login)
     else:
@@ -357,6 +373,11 @@ def checkout():
         api('admin/refund/'+refund+'/approve',{},staff)
     approve = 'admin/refund/'+refund+'/approve'
     state(8,2)
+    if os.environ.get('TEST_CHAT') == '1':
+        api('u/chat/send',{'msgType':'text','content':'退款进度','orderNo':no},user)
+        msg = api('u/chat/messages?size=1',token=user)['list'][0]
+        assert '已退款' in msg['content'] and '模拟退款申请' in msg['content'] and '17.00' in msg['content']
+        print('PASS chat refund status and mock amount',flush=True)
     assert api('admin/stat/dashboard',token=staff)['todayRevenue'] == 0
     assert api('admin/customer/page',token=staff)['list'][0]['totalSpend'] == 0
     print('PASS analytics: paid amount 17, refunded amount excluded',flush=True)
@@ -494,6 +515,18 @@ if __name__ == '__main__':
     depends_on:
       app: {{condition: service_healthy}}
 """
+    if os.environ.get('TEST_INTENT') == 'model':
+        CONFIG = CONFIG.replace('      TZ: Asia/Shanghai\n      SPRING_PROFILES_ACTIVE:', '''      TZ: Asia/Shanghai
+      CHAT_INTENT_URL: http://intent:8000/intent
+      CHAT_MINUTE_LIMIT: 60
+      CHAT_DAILY_LIMIT: 100
+      CHAT_INTENT_TIMEOUT_MS: 1800
+      SPRING_PROFILES_ACTIVE:''')
+        CONFIG += '''
+  intent:
+    image: xianguoji-intent:local
+    read_only: true
+'''
     if not __debug__:
         raise RuntimeError('Assertions must be enabled')
     with tempfile.TemporaryDirectory(prefix=PROJECT) as tmp:
@@ -510,7 +543,7 @@ if __name__ == '__main__':
             assert base.startswith('http://127.0.0.1:')
             print('PASS isolated stack ready',flush=True)
             checkout()
-            if not browser_mode:
+            if not browser_mode and os.environ.get('TEST_INTENT')!='baseline':
                 alert_test()
                 verify_demo_disabled()
         except Exception:

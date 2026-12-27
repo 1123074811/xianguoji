@@ -1,0 +1,81 @@
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS internal list excludes other buyer at zero percent
+Measured model 26 / 26
+PASS internal account uses real local encoder and live order data
+Measured holdout-model 18 / 18
+PASS model product intent preserves local quantity and budget, rechecks follow-up
+PASS name, phone, verification code and uncontrolled text never sent to encoder
+PASS older configuration revision rejected
+PASS percentage cohort enabled independently of internal list
+PASS human handoff suppresses in-flight result and queue survives rollback
+PASS timeout returns clarification and manual option
+PASS switch to rules cancels in-flight model answer and keeps order lookup
+PASS manual mode queues new requests, staff ends service before AI reopens
+PASS buyer received live semantic reply and owner rolled back in browser
+PASS per-user cap stops inference and order query stays available
+PASS order amount, payment, refund, coupon and inventory unchanged
+PASS multiple orders, switching, foreign order hidden and explicit binding denied
+PASS shop closed and reopened based on stored status
+PASS snack search: no match, category, subtotal 24, budget 23, hidden parent and sold out
+PASS quantity, budget, selected SKU, back to first choice, empty results, topic switch, expiry
+PASS repriced second SKU from 12 to 14 to 16, subtotal 28 then over budget
+PASS live order, refund, delivery, pickup, shop, budget, quantity, disabled SKU and stock refresh
+PASS FAQ draft, publish, alias match and withdrawal
+PASS idempotent retry, changed payload conflict, 205 same-second messages, cursor and sparse read
+PASS feedback retry deduplicated and stale feedback or stale application rejected
+PASS consecutive misses prompt for consent, refusal, expiry and answered question reset the prompt
+PASS chat yes/no only answers the latest explicit offer, generic or expired confirmations never queued
+PASS ambiguous hours, complaint and unresolved question stay with AI until request, old switches blocked
+PASS request persisted as buyer message with one AI confirmation, duplicate and stale versions checked
+PASS offline queue and explicit on-duty presence
+PASS buyer cannot interrupt active staff or switch back by text or session action
+PASS complaint, offline queue, dual claim, transfer, stale reply rejection, one notification and staff closure
+REFINE 30元以内推荐两盒水果 以下规格当前有货，按 2 份，总预算 ¥30 筛选。优惠与配送费以结算为准。 ['小计 ¥20.00\u3000查看 ›']
+REFINE 第一款改成三盒 以下规格当前有货，按 3 份，总预算 ¥30 筛选。优惠与配送费以结算为准。 ['小计 ¥30.00\u3000查看 ›']
+REFINE 预算改到25元 按 3 份，总预算 ¥25 计算，这款商品小计为 ¥30.00，超出 ¥5.00。可以减少份数或调整预算。 []
+REFINE 那两盒呢 以下规格当前有货，按 2 份，总预算 ¥25 筛选。优惠与配送费以结算为准。 ['小计 ¥20.00\u3000查看 ›']
+PASS browser: submitted text cleared after input sync, concurrent draft preserved
+PASS browser: same product edits 20 to 30, hidden at budget 25, then 20 for two
+AFTER 能帮我看看吗 我还没听懂。可以说「查退款进度」「自提点在哪」或「30元以内推荐水果」，也可以申请转人工。
+AFTER 还是那个问题 抱歉，还是没能帮到你。需要我帮你转人工吗？店员能看到前面的对话，不用重说。
+AFTER 我想买点零食 没找到符合条件的在售零食。需要 1 份，可以调整份数或换种商品。
+AFTER 谢谢，解决了 很高兴帮到你。还有其他问题，随时问我。
+PASS browser: latest answer feedback, decline, repeated miss, unavailable snacks and thanks
+PASS browser: ask, decline, ask again and confirm by message, offline queue only after consent
+PASS buyer offline poll failed, staff reply unread, reconnect delivered once without reload
+PASS authenticated image round trip and attachment binding
+PASS uploaded image remains with assistant until buyer applies
+PASS browser: order navigation, product, handoff, reload, claim, reply, visible read, close, reopen, FAQ
+PASS wrong thread attachment denied and photo reuse rejected
+PASS consultation preserves stock, coupon, order, amount and refund count
+PASS browser: guest product details and reload
+PASS browser: buyer refund submitted
+PASS browser: campaign, chat and paid item revenue
+PASS goods inventory column and database both 8 before refund approval
+PASS browser: payment state from server overrides status=success after refund
+PASS browser: merchant approval and buyer sees refunded
+PASS order state 8 pay status 2
+PASS chat refund status and mock amount
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+mvn
+[INFO] Tests run: 213, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+user-test
+      Tests  46 passed (46)
+user
+DONE  Build complete.

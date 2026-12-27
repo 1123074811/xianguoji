@@ -2,7 +2,15 @@ package com.xianguoji.server.module.chat.controller;
 
 import com.xianguoji.server.support.ResponseAssertions;
 
-import com.xianguoji.server.AbstractApiTest;
+import com.xianguoji.server.common.security.*;
+import com.xianguoji.server.common.exception.GlobalExceptionHandler;
+import com.xianguoji.server.module.chat.service.ChatRollout;
+import com.xianguoji.server.module.chat.service.SupportDesk;
+import io.jsonwebtoken.Claims;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import org.junit.jupiter.api.BeforeEach;
 import com.xianguoji.server.common.result.PageVO;
 import com.xianguoji.server.module.chat.dto.ChatSendDto;
 import com.xianguoji.server.module.chat.service.ChatService;
@@ -11,7 +19,7 @@ import com.xianguoji.server.module.chat.vo.ChatUserVO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.mock.mockito.MockBean;
+
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.ArrayList;
@@ -26,13 +34,37 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * TC-API-CHAT series: Chat controller API tests
  */
 @DisplayName("Chat Controller API Tests")
-class ChatControllerTest extends AbstractApiTest {
+class ChatControllerTest {
 
-    @MockBean
     private ChatService chatService;
 
     private String userToken = "test_user_token";
     private String adminToken = "test_admin_token";
+
+    private MockMvc mvc;
+    private final com.fasterxml.jackson.databind.ObjectMapper json=new com.fasterxml.jackson.databind.ObjectMapper();
+
+    @BeforeEach
+    void setup() {
+        chatService=mock(ChatService.class);
+        JwtUtil jwt=mock(JwtUtil.class);
+        Claims user=mock(Claims.class), staff=mock(Claims.class);
+        when(user.get("role",String.class)).thenReturn("user");
+        when(user.get("uid",Long.class)).thenReturn(1L);
+        when(staff.get("role",String.class)).thenReturn("staff");
+        when(staff.get("staffRole",String.class)).thenReturn("admin");
+        when(staff.get("sid",Long.class)).thenReturn(2L);
+        for (Claims c:List.of(user,staff)) when(c.getExpiration()).thenReturn(new java.util.Date(System.currentTimeMillis()+7200000));
+        when(jwt.parse(userToken)).thenReturn(user);
+        when(jwt.parse(adminToken)).thenReturn(staff);
+        mvc=MockMvcBuilders.standaloneSetup(new ChatController(chatService,mock(SupportDesk.class),mock(ChatRollout.class)))
+                .addInterceptors(new LoginInterceptor(jwt,mock(JwtBlacklistManager.class)))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    private String getResponseBody(MvcResult r) throws Exception {
+        return r.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    }
 
     @Nested
     @DisplayName("POST /api/u/chat/send")
@@ -57,7 +89,7 @@ class ChatControllerTest extends AbstractApiTest {
             when(chatService.sendMessage(anyLong(), any(ChatSendDto.class))).thenReturn(message);
 
             // Act
-            MvcResult result = performPost("/api/u/chat/send", dto, userToken)
+            MvcResult result = mvc.perform(post("/api/u/chat/send").header("Authorization","Bearer "+userToken).contentType("application/json").content(json.writeValueAsBytes(dto)))
                     .andExpect(status().isOk())
                     .andReturn();
 
@@ -74,7 +106,7 @@ class ChatControllerTest extends AbstractApiTest {
             ChatSendDto dto = new ChatSendDto();
 
             // Act
-            MvcResult result = performPost("/api/u/chat/send", dto)
+            MvcResult result = mvc.perform(post("/api/u/chat/send").contentType("application/json").content(json.writeValueAsBytes(dto)))
                     .andReturn();
 
             // Assert
@@ -104,7 +136,7 @@ class ChatControllerTest extends AbstractApiTest {
             when(chatService.getMessagePage(anyLong(), eq(1), eq(20))).thenReturn(pageVO);
 
             // Act
-            MvcResult result = performGet("/api/u/chat/messages?page=1&size=20", userToken)
+            MvcResult result = mvc.perform(get("/api/u/chat/messages?page=1&size=20").header("Authorization","Bearer "+userToken))
                     .andExpect(status().isOk())
                     .andReturn();
 
@@ -118,7 +150,7 @@ class ChatControllerTest extends AbstractApiTest {
         @DisplayName("TC-API-CHAT-004: Should return 401 when not logged in")
         void messagePage_shouldReturn401_whenNotLoggedIn() throws Exception {
             // Act
-            MvcResult result = performGet("/api/u/chat/messages")
+            MvcResult result = mvc.perform(get("/api/u/chat/messages"))
                     .andReturn();
 
             // Assert
@@ -137,7 +169,7 @@ class ChatControllerTest extends AbstractApiTest {
             when(chatService.getUnreadCount(anyLong())).thenReturn(5);
 
             // Act
-            MvcResult result = performGet("/api/u/chat/unread-count", userToken)
+            MvcResult result = mvc.perform(get("/api/u/chat/unread-count").header("Authorization","Bearer "+userToken))
                     .andExpect(status().isOk())
                     .andReturn();
 
@@ -151,7 +183,7 @@ class ChatControllerTest extends AbstractApiTest {
         @DisplayName("TC-API-CHAT-006: Should return 401 when not logged in")
         void unreadCount_shouldReturn401_whenNotLoggedIn() throws Exception {
             // Act
-            MvcResult result = performGet("/api/u/chat/unread-count")
+            MvcResult result = mvc.perform(get("/api/u/chat/unread-count"))
                     .andReturn();
 
             // Assert
@@ -170,7 +202,7 @@ class ChatControllerTest extends AbstractApiTest {
             doNothing().when(chatService).markAllRead(anyLong());
 
             // Act
-            MvcResult result = performPut("/api/u/chat/read-all", null, userToken)
+            MvcResult result = mvc.perform(put("/api/u/chat/read-all").header("Authorization","Bearer "+userToken).contentType("application/json").content(json.writeValueAsBytes(null)))
                     .andExpect(status().isOk())
                     .andReturn();
 
@@ -184,7 +216,7 @@ class ChatControllerTest extends AbstractApiTest {
         @DisplayName("TC-API-CHAT-008: Should return 401 when not logged in")
         void markAllRead_shouldReturn401_whenNotLoggedIn() throws Exception {
             // Act
-            MvcResult result = performPut("/api/u/chat/read-all", null)
+            MvcResult result = mvc.perform(put("/api/u/chat/read-all").contentType("application/json").content(json.writeValueAsBytes(null)))
                     .andReturn();
 
             // Assert
@@ -214,7 +246,7 @@ class ChatControllerTest extends AbstractApiTest {
             when(chatService.getChatUserPage(1, 20)).thenReturn(pageVO);
 
             // Act
-            MvcResult result = performGet("/api/admin/chat/users?page=1&size=20", adminToken)
+            MvcResult result = mvc.perform(get("/api/admin/chat/users?page=1&size=20").header("Authorization","Bearer "+adminToken))
                     .andExpect(status().isOk())
                     .andReturn();
 
@@ -226,13 +258,14 @@ class ChatControllerTest extends AbstractApiTest {
 
         @Test
         @DisplayName("TC-API-CHAT-010: Should return 403 when not admin")
-        void chatUserPage_shouldReturn403_whenNotAdmin() throws Exception {
+        void chatUserPage_shouldReject_whenNotAdmin() throws Exception {
             // Act
-            MvcResult result = performGet("/api/admin/chat/users", userToken)
+            MvcResult result = mvc.perform(get("/api/admin/chat/users").header("Authorization","Bearer "+userToken))
                     .andReturn();
 
             // Assert
-            assertEquals(403, result.getResponse().getStatus());
+            assertEquals(400, result.getResponse().getStatus());
+            ResponseAssertions.assertCode(getResponseBody(result),4030);
         }
     }
 
@@ -259,7 +292,7 @@ class ChatControllerTest extends AbstractApiTest {
             when(chatService.getAdminMessagePage(userId, 1, 20)).thenReturn(pageVO);
 
             // Act
-            MvcResult result = performGet("/api/admin/chat/messages?userId=" + userId + "&page=1&size=20", adminToken)
+            MvcResult result = mvc.perform(get("/api/admin/chat/messages?userId=" + userId + "&page=1&size=20").header("Authorization","Bearer "+adminToken))
                     .andExpect(status().isOk())
                     .andReturn();
 
@@ -271,13 +304,14 @@ class ChatControllerTest extends AbstractApiTest {
 
         @Test
         @DisplayName("TC-API-CHAT-012: Should return 403 when not admin")
-        void adminMessagePage_shouldReturn403_whenNotAdmin() throws Exception {
+        void adminMessagePage_shouldReject_whenNotAdmin() throws Exception {
             // Act
-            MvcResult result = performGet("/api/admin/chat/messages?userId=1", userToken)
+            MvcResult result = mvc.perform(get("/api/admin/chat/messages?userId=1").header("Authorization","Bearer "+userToken))
                     .andReturn();
 
             // Assert
-            assertEquals(403, result.getResponse().getStatus());
+            assertEquals(400, result.getResponse().getStatus());
+            ResponseAssertions.assertCode(getResponseBody(result),4030);
         }
     }
 
@@ -305,7 +339,7 @@ class ChatControllerTest extends AbstractApiTest {
             when(chatService.replyMessage(eq(userId), any(ChatSendDto.class))).thenReturn(message);
 
             // Act
-            MvcResult result = performPost("/api/admin/chat/reply?userId=" + userId, dto, adminToken)
+            MvcResult result = mvc.perform(post("/api/admin/chat/reply?userId=" + userId).header("Authorization","Bearer "+adminToken).contentType("application/json").content(json.writeValueAsBytes(dto)))
                     .andExpect(status().isOk())
                     .andReturn();
 
@@ -317,17 +351,18 @@ class ChatControllerTest extends AbstractApiTest {
 
         @Test
         @DisplayName("TC-API-CHAT-014: Should return 403 when not admin")
-        void replyMessage_shouldReturn403_whenNotAdmin() throws Exception {
+        void replyMessage_shouldReject_whenNotAdmin() throws Exception {
             // Arrange
             Long userId = 1L;
             ChatSendDto dto = new ChatSendDto();
 
             // Act
-            MvcResult result = performPost("/api/admin/chat/reply?userId=" + userId, dto, userToken)
+            MvcResult result = mvc.perform(post("/api/admin/chat/reply?userId=" + userId).header("Authorization","Bearer "+userToken).contentType("application/json").content(json.writeValueAsBytes(dto)))
                     .andReturn();
 
             // Assert
-            assertEquals(403, result.getResponse().getStatus());
+            assertEquals(400, result.getResponse().getStatus());
+            ResponseAssertions.assertCode(getResponseBody(result),4030);
         }
     }
 }

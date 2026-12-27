@@ -1,0 +1,182 @@
+{
+  "events": [
+    {
+      "ms": 786,
+      "event": "internal list excludes other buyer at zero percent"
+    },
+    {
+      "ms": 2487,
+      "event": "internal account uses real local encoder and live order data"
+    },
+    {
+      "ms": 3629,
+      "event": "model product intent preserves local quantity and budget, rechecks follow-up"
+    },
+    {
+      "ms": 3809,
+      "event": "name, phone, verification code and uncontrolled text never sent to encoder"
+    },
+    {
+      "ms": 3821,
+      "event": "older configuration revision rejected"
+    },
+    {
+      "ms": 3907,
+      "event": "percentage cohort enabled independently of internal list"
+    },
+    {
+      "ms": 6429,
+      "event": "human handoff suppresses in-flight result and queue survives rollback"
+    },
+    {
+      "ms": 8390,
+      "event": "timeout returns clarification and manual option"
+    },
+    {
+      "ms": 10322,
+      "event": "switch to rules cancels in-flight model answer and keeps order lookup"
+    },
+    {
+      "ms": 11019,
+      "event": "manual mode queues new requests and can resume after policy change"
+    },
+    {
+      "ms": 17678,
+      "event": "buyer received live semantic reply and owner rolled back in browser"
+    },
+    {
+      "ms": 19438,
+      "event": "per-user cap stops inference and order query stays available"
+    },
+    {
+      "ms": 19996,
+      "event": "order amount, payment, refund, coupon and inventory unchanged"
+    }
+  ],
+  "report": {
+    "policy": {
+      "revision": 11,
+      "mode": "RULES",
+      "percentage": 0,
+      "testers": ""
+    },
+    "billing": "LOCAL_UNMETERED",
+    "editable": true,
+    "configured": true,
+    "dailyLimit": 100,
+    "minuteLimit": 60,
+    "today": {
+      "total": 45,
+      "calls": 34,
+      "matched": 28,
+      "errors": 1,
+      "pending": 0,
+      "suppressed": 2,
+      "fallback": 14,
+      "latency": 161.2
+    },
+    "latest": [
+      {
+        "traceId": 133,
+        "outcome": "LIMIT",
+        "intent": null,
+        "model": null,
+        "elapsed": null,
+        "time": "16:40:33"
+      },
+      {
+        "traceId": 131,
+        "outcome": "MATCH",
+        "intent": "DELIVERY",
+        "model": "bge-zh-small-75c43b0-v1",
+        "elapsed": 4,
+        "time": "16:40:30"
+      },
+      {
+        "traceId": 129,
+        "outcome": "MATCH",
+        "intent": "HOURS",
+        "model": "bge-zh-small-75c43b0-v1",
+        "elapsed": 2,
+        "time": "16:40:25"
+      },
+      {
+        "traceId": 122,
+        "outcome": "ROLLBACK",
+        "intent": null,
+        "model": null,
+        "elapsed": 1802,
+        "time": "16:40:23"
+      },
+      {
+        "traceId": 120,
+        "outcome": "TIMEOUT",
+        "intent": null,
+        "model": null,
+        "elapsed": 1802,
+        "time": "16:40:21"
+      },
+      {
+        "traceId": 117,
+        "outcome": "STALE",
+        "intent": null,
+        "model": null,
+        "elapsed": 1802,
+        "time": "16:40:19"
+      },
+      {
+        "traceId": 115,
+        "outcome": "MATCH",
+        "intent": "HOURS",
+        "model": "bge-zh-small-75c43b0-v1",
+        "elapsed": 2,
+        "time": "16:40:18"
+      },
+      {
+        "traceId": 113,
+        "outcome": "RESTRICTED",
+        "intent": null,
+        "model": null,
+        "elapsed": null,
+        "time": "16:40:18"
+      }
+    ],
+    "history": [
+      {
+        "revision": 11,
+        "mode": "RULES",
+        "percentage": 0,
+        "operatorId": 3,
+        "time": "12-27 16:40"
+      },
+      {
+        "revision": 10,
+        "mode": "MODEL",
+        "percentage": 0,
+        "operatorId": 3,
+        "time": "12-27 16:40"
+      },
+      {
+        "revision": 9,
+        "mode": "RULES",
+        "percentage": 0,
+        "operatorId": 3,
+        "time": "12-27 16:40"
+      },
+      {
+        "revision": 8,
+        "mode": "MODEL",
+        "percentage": 0,
+        "operatorId": 3,
+        "time": "12-27 16:40"
+      },
+      {
+        "revision": 7,
+        "mode": "HUMAN",
+        "percentage": 0,
+        "operatorId": 3,
+        "time": "12-27 16:40"
+      }
+    ]
+  }
+}

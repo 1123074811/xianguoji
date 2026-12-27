@@ -13,6 +13,17 @@ x-frontend: &frontend
     retries: 5
 
 services:
+  intent:
+    image: xianguoji-intent:local
+    build:
+      context: ./docker/intent
+      args:
+        MODEL_SOURCE: ${MODEL_SOURCE:-https://huggingface.co}
+    restart: unless-stopped
+    read_only: true
+    networks: [inference]
+    mem_limit: 384m
+
   user:
     <<: *frontend
     image: xianguoji-user:local
@@ -38,11 +49,15 @@ services:
   app:
     image: xianguoji-server:local
     build: ./xianguoji-server
+    networks: [default, inference]
     ports:
       - "127.0.0.1:18080:8080"
     env_file: .env
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      CHAT_INTENT_URL: http://intent:8000/intent
+      CHAT_DAILY_LIMIT: ${CHAT_DAILY_LIMIT:-1000}
+      CHAT_MINUTE_LIMIT: ${CHAT_MINUTE_LIMIT:-6}
       # 仅限绑定回环地址的本机演示，商业部署不得启用。
       XIANGUOJI_DEMO_ENABLED: "true"
       TZ: Asia/Shanghai
@@ -110,6 +125,10 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+
+networks:
+  inference:
+    internal: true
 
 volumes:
   mysql_data:

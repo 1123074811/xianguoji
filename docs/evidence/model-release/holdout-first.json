@@ -1,0 +1,133 @@
+{
+  "image": "xianguoji-server:intent",
+  "correct": 11,
+  "total": 18,
+  "samples": [
+    {
+      "query": "我刚买的寄出来没",
+      "expected": "ORDER",
+      "actual": "UNKNOWN",
+      "sendMs": 28.15,
+      "replyMs": 39.21
+    },
+    {
+      "query": "包裹已经在路上了吗",
+      "expected": "ORDER",
+      "actual": "UNKNOWN",
+      "sendMs": 37.26,
+      "replyMs": 115.05
+    },
+    {
+      "query": "退回来的钱收到了吗",
+      "expected": "REFUND",
+      "actual": "REFUND",
+      "sendMs": 25.48,
+      "replyMs": 50.39
+    },
+    {
+      "query": "为啥钱还没有退",
+      "expected": "REFUND",
+      "actual": "REFUND",
+      "sendMs": 14.65,
+      "replyMs": 39.46
+    },
+    {
+      "query": "你家店几时打烊",
+      "expected": "HOURS",
+      "actual": "UNKNOWN",
+      "sendMs": 15.57,
+      "replyMs": 36.23
+    },
+    {
+      "query": "早上几点开始接单",
+      "expected": "HOURS",
+      "actual": "UNKNOWN",
+      "sendMs": 15.79,
+      "replyMs": 25.79
+    },
+    {
+      "query": "我想自己去领，去哪儿",
+      "expected": "PICKUP",
+      "actual": "PICKUP",
+      "sendMs": 14.88,
+      "replyMs": 34.47
+    },
+    {
+      "query": "去哪拿我买的东西",
+      "expected": "PICKUP",
+      "actual": "PICKUP",
+      "sendMs": 26.03,
+      "replyMs": 54.09
+    },
+    {
+      "query": "送货到家要付多少",
+      "expected": "DELIVERY",
+      "actual": "DELIVERY",
+      "sendMs": 23.51,
+      "replyMs": 43.42
+    },
+    {
+      "query": "邮费怎么算",
+      "expected": "DELIVERY",
+      "actual": "UNKNOWN",
+      "sendMs": 13.45,
+      "replyMs": 21.91
+    },
+    {
+      "query": "帮我看下代金券",
+      "expected": "COUPON",
+      "actual": "UNKNOWN",
+      "sendMs": 12.37,
+      "replyMs": 20.67
+    },
+    {
+      "query": "还有几张代金券呀",
+      "expected": "COUPON",
+      "actual": "COUPON",
+      "sendMs": 12.76,
+      "replyMs": 92.01
+    },
+    {
+      "query": "挑点好吃的吧",
+      "expected": "PRODUCT",
+      "actual": "PRODUCT",
+      "sendMs": 13.59,
+      "replyMs": 33.61
+    },
+    {
+      "query": "我想买点零食",
+      "expected": "PRODUCT",
+      "actual": "UNKNOWN",
+      "sendMs": 14.63,
+      "replyMs": 33.51
+    },
+    {
+      "query": "几点下雨",
+      "expected": "UNKNOWN",
+      "actual": "UNKNOWN",
+      "sendMs": 13.18,
+      "replyMs": 85.57
+    },
+    {
+      "query": "天气好吗",
+      "expected": "UNKNOWN",
+      "actual": "UNKNOWN",
+      "sendMs": 15.37,
+      "replyMs": 36.82
+    },
+    {
+      "query": "我在家",
+      "expected": "UNKNOWN",
+      "actual": "UNKNOWN",
+      "sendMs": 14.33,
+      "replyMs": 37.44
+    },
+    {
+      "query": "要开发票",
+      "expected": "UNKNOWN",
+      "actual": "UNKNOWN",
+      "sendMs": 43.6,
+      "replyMs": 74.18
+    }
+  ]
+}

@@ -8,6 +8,7 @@ export function installAuthGuard(router: Router) {
     if (publicPages.includes(to.path)) {
       return adminStore.isLogin && to.path === '/login' ? '/dashboard' : true
     }
+    if (to.path==='/chat' && adminStore.isLogin && !['owner','admin'].includes(adminStore.staffRole)) return '/dashboard'
     return adminStore.isLogin ? true : '/login'
   })
 }
