@@ -1,0 +1,32 @@
+[
+  {
+    "tap": ".claim-ticket .terms",
+    "route": "coupons/index",
+    "receiveRequests": 0
+  },
+  {
+    "tap": ".claim-ticket .claim",
+    "route": "login/login",
+    "receiveRequests": 0
+  },
+  {
+    "tap": ".goods-card .goods-name",
+    "route": "goods-detail/index",
+    "receiveRequests": 0
+  },
+  {
+    "tap": ".goods-card .add-btn",
+    "route": "login/login",
+    "receiveRequests": 0
+  },
+  {
+    "tap": ".links > uni-view",
+    "route": "login/login",
+    "receiveRequests": 0
+  },
+  {
+    "tap": ".section-header .more-btn",
+    "route": "coupons/index",
+    "receiveRequests": 0
+  }
+]

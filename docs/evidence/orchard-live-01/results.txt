@@ -1,0 +1,121 @@
+Sanitized command output. Names followed by SHA-256 of local source logs.
+
+mvn (9475dad8bd64d0e82d1812a73511fdbc56475054c41e584bea893316f93ae8f9)
+[ERROR] Tests run: 688, Failures: 10, Errors: 182, Skipped: 0
+[INFO] BUILD FAILURE
+
+package6 (8ca7af63ad88305a01412b8a63622f4bb320ba0b055d3950cb91aa145224cba6)
+[INFO] BUILD SUCCESS
+
+user8 (672ef1d5dd3c343cdc49c50211710fea833a9a63aeb6eea54f2ccb10c866508d)
+DONE  Build complete.
+
+mp8 (03075e135cfbf4bbfd134123dcbe96ce49c41636d60413cc72cc09d5c9ca719d)
+DONE  Build complete.
+
+merchant6 (445ddafd7d466c4380ddc7003331ba3bee62a685f453551f1beb65ff2c7b5dc3)
+✓ built in 6.22s
+
+user-test8 (53ddb93043ee690bde9b1f97748b20e7ceea424f9be2b5538d1113ae4b1df520)
+Tests  49 passed (49)
+
+merchant-test6 (26f23d5f9b307fc62b18ae8ab2e28c4194c49972b11f80f61223f6901ccafcf1)
+Tests  37 passed (37)
+
+focus7 (5ac76fcfe70acb784dc213668b0cc9b06e295456261c2c151933b67406421a5c)
+[INFO] Tests run: 94, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+all6 (8e276974fcdf4ba31e97f049f0b8be4fe181543797ae1eb367833df632b6b530)
+[ERROR] Tests run: 691, Failures: 3, Errors: 178, Skipped: 0
+[INFO] BUILD FAILURE
+SecurityTest$SsrfDefenseTests.validatePublicHttpUrl_shouldAccept_whenValidPublicUrl
+SecurityTest$XssDefenseTests.xss_shouldEscape_whenEventAttribute
+UrlSecurityUtilTest$ValidatePublicHttpUrlTests.shouldAccept_validPublicHttpsUrl
+LoginAttemptManagerTest$RecordFailTests.recordFail_shouldLockAccount_after5Failures
+LoginAttemptManagerTest$RecordFailTests.recordFail_shouldLockIP_after5FailuresFromSameIP
+DeliveryRangeServiceTest.calculateDeliveryFee_shouldReturnZero_whenAmountExceedsFreeThreshold
+DeliveryRangeServiceTest.calculateDeliveryFee_shouldReturnZero_whenNoDeliverySetting
+StaffServiceTest$ChangeSelfPasswordTests.changeSelfPassword_shouldChange_success
+
+integration6 (620e36e6933913553788641a1b6a831b4a4051f167a58cf0a49e500f826b20d6)
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS stale quote rejected, stock, coupon and cart preserved
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS order state 7 pay status 1
+PASS order state 8 pay status 2
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+PASS buyer device, history disabled and review followup
+PASS price and restock alerts exactly once, pause and resume
+PASS rejected refund restores order, resubmission with attachment has a new number
+PASS partial refund 6.66, paid 21, item net 13.34, invoice 14.34 and duplicate approval
+PASS 613 growth, 513 points, one coupon for repeated redemption
+PASS pickup reschedule and delivery issue, reply and notification once, order status preserved
+PASS ticket, merchant reply and user rating
+PASS pickup code buyer only, no direct confirmation, wrong code blocked, one completion, replay rejected
+PASS buyer cancellation unpaid order, inventory restored in SQL and Redis, coupon available
+PASS scheduled timeout unpaid order, inventory restored in SQL and Redis, coupon available
+PASS dated slot, stale and out-of-zone rejection, 20 + 4 fee, delivered, stock 8 SQL and Redis
+PASS mock phone rebind, closure and refusal with pending orders
+PASS withdrawal clears sessions and stops alerts and history
+PASS 503 retry, business error quarantine after 3 attempts, pending=0
+PASS prod default rejects mock SMS send, login and admin reset
+PASS lines = 35
+net::ERR_ABORTED entries = 0
+
+flow9 (fdb83525ba83a834915a9c54248a10fae378bd95c7c862e48396c1e249e2369d)
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS stale quote rejected, stock, coupon and cart preserved
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS browser: guest product details and reload
+PASS browser: membership, points store and settings
+PASS browser: buyer refund submitted
+PASS browser: campaign, chat and paid item revenue
+PASS goods inventory column and database both 8 before refund approval
+PASS browser: payment state from server overrides status=success after refund
+PASS browser: merchant approval and buyer sees refunded
+PASS order state 8 pay status 2
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+PASS buyer device, history disabled and review followup
+PASS price and restock alerts exactly once, pause and resume
+PASS rejected refund restores order, resubmission with attachment has a new number
+PASS partial refund 6.66, paid 21, item net 13.34, invoice 14.34 and duplicate approval
+PASS 613 growth, 513 points, one coupon for repeated redemption
+PASS pickup reschedule and delivery issue, reply and notification once, order status preserved
+PASS ticket, merchant reply and user rating
+PASS browser: pickup code, request, merchant inbox, reply, verification and buyer sees completed
+PASS browser: interrupted quote blocks submit, retry returns total 24.00
+PASS browser: checkout, select store, coupon, submit, mock pay 17, cart emptied, stock 8
+PASS pickup code buyer only, no direct confirmation, wrong code blocked, one completion, replay rejected
+PASS mock phone rebind, closure and refusal with pending orders
+PASS withdrawal clears sessions and stops alerts and history
+PASS lines = 39
+net::ERR_ABORTED entries = 15

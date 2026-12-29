@@ -1,0 +1,46 @@
+[
+  {
+    "width": 393,
+    "available": 5,
+    "scrollLeft": 556,
+    "first": {
+      "x": 15.71875,
+      "y": 114.203125,
+      "width": 361.5625,
+      "height": 101.640625
+    }
+  },
+  {
+    "width": 320,
+    "available": 5,
+    "scrollLeft": 453,
+    "first": {
+      "x": 12.796875,
+      "y": 101.15625,
+      "width": 294.40625,
+      "height": 82.765625
+    }
+  },
+  {
+    "width": 360,
+    "available": 5,
+    "scrollLeft": 509,
+    "first": {
+      "x": 14.390625,
+      "y": 108.296875,
+      "width": 331.21875,
+      "height": 93.109375
+    }
+  },
+  {
+    "width": 430,
+    "available": 5,
+    "scrollLeft": 608,
+    "first": {
+      "x": 17.1875,
+      "y": 120.8125,
+      "width": 395.625,
+      "height": 111.21875
+    }
+  }
+]

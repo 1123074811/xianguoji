@@ -1,0 +1,10 @@
+{
+  "slotLabels": [
+    "今日 18:00-20:00",
+    "明日上午",
+    "明日下午"
+  ],
+  "availableSlots": null,
+  "merchantDisplaysCode": true,
+  "userDetailShowsPickupAddress": false
+}

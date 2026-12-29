@@ -1,0 +1,10 @@
+app xianguoji-server:local healthy
+intent xianguoji-intent:local healthy
+merchant xianguoji-merchant:local healthy
+mysql mysql:9.1 healthy
+redis redis:7-alpine healthy
+user xianguoji-user:local healthy
+/ HTTP 200
+/api/pub/coupon/list HTTP 200
+/static/orchard/fruit.webp HTTP 200
+/static/orchard/sky.webp HTTP 200

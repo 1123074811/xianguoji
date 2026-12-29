@@ -1,0 +1,94 @@
+{
+  "time": "2026-12-28T20:55:11.688285+08:00",
+  "base": "54bd332035ebb3185f33ca23e3211e4ef9ee1d7b",
+  "compose": [
+    "app healthy",
+    "intent healthy",
+    "merchant healthy",
+    "mysql healthy",
+    "redis healthy",
+    "user healthy"
+  ],
+  "images": {
+    "user": "sha256:c17521966f687221de64e51d5ef568e296e2521cda0fe1c0897027f430068a7c",
+    "server": "sha256:bdfa449aa26c9fc68aa789fe3622b98fe67505f18a726e56474bcb0ad4cd2af5",
+    "merchant": "sha256:fc649f1e71f03504a5c5e442b69b674417215a0951d5f653c45254538e462cb8"
+  },
+  "http://127.0.0.1:5173/": 200,
+  "http://127.0.0.1:5174/login": 200,
+  "http://127.0.0.1:18080/actuator/health": 200,
+  "http://127.0.0.1:5173/api/pub/delivery-setting": 200,
+  "availableSlots": [
+    "2026-12-29 09:00–12:00",
+    "2026-12-29 14:00–18:00"
+  ],
+  "http://127.0.0.1:5173/api/pub/product/3": 200,
+  "http://127.0.0.1:5173/static/orchard/fruit.webp": 200,
+  "http://127.0.0.1:5173/static/orchard/sky.webp": 200,
+  "chromium": "145.0.7632.6",
+  "checks": [
+    [
+      "home",
+      393,
+      852,
+      393,
+      0
+    ],
+    [
+      "profile",
+      393,
+      852,
+      393,
+      0
+    ],
+    [
+      "detail",
+      393,
+      852,
+      393,
+      0
+    ],
+    [
+      "home",
+      360,
+      800,
+      360,
+      0
+    ],
+    [
+      "profile",
+      360,
+      800,
+      360,
+      0
+    ],
+    [
+      "detail",
+      360,
+      800,
+      360,
+      0
+    ],
+    [
+      "home",
+      430,
+      932,
+      430,
+      0
+    ],
+    [
+      "profile",
+      430,
+      932,
+      430,
+      0
+    ],
+    [
+      "detail",
+      430,
+      932,
+      430,
+      0
+    ]
+  ]
+}

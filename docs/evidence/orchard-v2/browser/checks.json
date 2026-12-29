@@ -1,0 +1,23 @@
+{
+  "url": "http://127.0.0.1:5189/",
+  "browser": "145.0.7632.6",
+  "checks": [
+    "Six desktop scenes at 1330x1020",
+    "Preferences persist, other device signed out, simulated SMS rebind, terms, consent withdrawal, closure, 3 -> 0 bytes",
+    "SKU alerts, deep links, read state, price acceptance and delisted item removal",
+    "100 points redeemed for a coupon, growth unchanged",
+    "Low inventory correction and unpaid cancellation",
+    "Out-of-zone block, 69.80 - 10 = 59.80, repeated click, timeout releases stock and coupon, retry, redelivery, growth 567 -> 626, photo/review/follow-up/reply",
+    "Pickup delay, reschedule, verification, statement and invoice",
+    "Photo claim, rejection, appeal, 59 partial refund, growth 567 -> 508, separate 198 full refund",
+    "Assistant request, queue, ticket, service rating, history",
+    "Four recovery states",
+    "320x695 horizontal bounds",
+    "360x800 horizontal bounds",
+    "393x852 horizontal bounds",
+    "430x932 horizontal bounds",
+    "768x1024 horizontal bounds",
+    "1280x800 horizontal bounds",
+    "No uncaught errors or external HTTP calls"
+  ]
+}
