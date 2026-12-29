@@ -6,6 +6,7 @@
         <svg-icon name="arrow-back" :size="40" color="#2E7D32" />
         <text class="title">{{ session.manualOnly && !manual ? '人工咨询' : titles[session.state] }}</text>
       </view>
+      <text class="identity" @tap="openTickets">服务工单</text>
       <text v-if="!manual && !session.manualOnly && session.state==='AI_ACTIVE'" class="identity">AI 助手</text>
     </view>
     <view v-if="manual" class="queue-note" role="status">
@@ -426,6 +427,7 @@ onLoad(async (options) => {
     if (sku) shareProduct.value={productId:id,skuId:sku.id,name:item.name,mainImage:item.mainImage,price:sku.price,specName:sku.specName};
   } catch { uni.showToast({title:'商品信息已变更，请重新选择',icon:'none'}); }
 });
+function openTickets(){uni.navigateTo({url:'/pagesC/buyer/index?tab=tickets'})}
 </script>
 
 <style lang="scss" scoped>

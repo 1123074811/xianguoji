@@ -57,6 +57,9 @@
               </view>
             </view>
             <text class="content">{{ rev.content }}</text>
+            <view v-if="rev.followup">追评 · {{rev.followup}}</view>
+            <view v-else style="color:#00654b" @tap="follow(rev.id)">追加评价 ›</view>
+            <view v-if="rev.merchantReply">商家回复 · {{rev.merchantReply}}</view>
             <view v-if="rev.images && rev.images.length" class="img-list">
               <image v-for="(img, i) in rev.images" :key="i" :src="resolveImageUrl(img)" mode="aspectFill" class="img-thumb" />
             </view>
@@ -90,7 +93,14 @@ async function loadData() {
   }
 }
 
-onMounted(() => loadData());
+import {onShow} from '@dcloudio/uni-app';
+import {postBuyer} from '@/api/modules/buyer';
+onShow(loadData);
+function follow(id:number){
+ uni.showModal({title:'追加评价',editable:true,placeholderText:'补充商品体验，最多 400 字',success:async r=>{
+  if(r.confirm&&r.content?.trim()){try{await postBuyer('review/'+id,{text:r.content});await loadData()}catch{}}
+ }})
+}
 
 const tabs = computed(() => [
   { id: 'pending', name: '待评价', count: pendingList.value.length },
@@ -106,7 +116,7 @@ function goReview(item: any) {
 function skipReview(item: any) {
   uni.showModal({
     title: '提示',
-    content: '暂不评价后，订单将自动确认收货。',
+    content: '仅在本次浏览中隐藏，之后仍可评价。',
     success: (res) => {
       if (res.confirm) {
         const idx = pendingList.value.findIndex(p => p.id === item.id);

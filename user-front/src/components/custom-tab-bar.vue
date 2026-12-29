@@ -13,7 +13,7 @@
           <svg-icon 
             :name="item.icon" 
             :size="48" 
-            :color="activePath === item.pagePath ? '#2E7D32' : '#757575'"
+            :color="activePath === item.pagePath ? '#00634c' : '#67756f'"
           />
           <view v-if="item.badge && item.badge > 0" class="badge">{{ item.badge }}</view>
         </view>
@@ -38,16 +38,20 @@ const cartStore = useCartStore();
 const userStore = useUserStore();
 
 const list = computed(() => [
-  { pagePath: 'pages/index/index', text: '首页', icon: 'home' },
-  { pagePath: 'pages/category/category', text: '分类', icon: 'grid_view' },
-  { pagePath: 'pages/cart/cart', text: '购物车', icon: 'shopping_cart', badge: cartStore.totalCount },
-  { pagePath: 'pages/order/order', text: '订单', icon: 'receipt_long' },
-  { pagePath: 'pages/profile/profile', text: '我的', icon: 'person' }
+  { pagePath: 'pages/index/index', text: '首页', icon: 'line-home' },
+  { pagePath: 'pages/category/category', text: '分类', icon: 'line-grid' },
+  { pagePath: 'pages/cart/cart', text: '购物袋', icon: 'line-bag', badge: cartStore.totalCount },
+  { pagePath: 'pages/order/order', text: '订单', icon: 'line-orders' },
+  { pagePath: 'pages/profile/profile', text: '我的', icon: 'line-me' }
 ]);
 
 onShow(() => {
   if (userStore.isLogin) {
-    cartStore.refreshCount();
+    if (['pages/index/index', 'pages/category/category'].includes(props.activePath)) {
+      cartStore.refreshList().catch(() => cartStore.refreshCount());
+    } else if (props.activePath !== 'pages/cart/cart') {
+      cartStore.refreshCount();
+    }
   }
 });
 
@@ -126,15 +130,15 @@ function switchTab(path: string) {
     }
 
     .label {
-      font-size: 20rpx;
-      color: #757575;
+      font-size: 22rpx;
+      color: #67756f;
       font-weight: 500;
     }
 
     &.active {
-      transform: scale(1.05);
+
       .label {
-        color: $color-primary;
+        color: #00634c;
         font-weight: 600;
       }
     }

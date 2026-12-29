@@ -69,12 +69,39 @@ const icons960: Record<string, string> = {
   'schedule': 'M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm40-340v160l120 72-40 68-160-94v-206h80Z'
 };
 
+// 统一的 24 × 24 线性图标，保留原有填充图标供其他页面使用。
+const outlines: Record<string,string> = {
+  'line-home': 'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',
+  'line-grid': 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  'line-bag': 'M4 7h16l1 12q0 2-2 2H5q-2 0-2-2zM8 10V7a4 4 0 0 1 8 0v3',
+  'line-orders': 'M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6M9 12h4',
+  'line-me': 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3.5 21q.5-7 8.5-7t8.5 7Z',
+  'line-team':'M2 20v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2M12.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4a3.5 3.5 0 0 1 0 6.6M18 14q4 1 4 5v1',
+  'line-bell': 'M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3ZM10 20q2 2.5 4 0M12 3V2',
+  'line-gear': 'M10 2h4l.8 2.5 2.3 1.3 2.5-.5 2 3.4-1.8 1.9v2.8l1.8 1.9-2 3.4-2.5-.5-2.3 1.3L14 22h-4l-.8-2.5-2.3-1.3-2.5.5-2-3.4 1.8-1.9v-2.8L2.4 8.7l2-3.4 2.5.5 2.3-1.3zM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  'line-card':'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM2 10h20M6 15h4',
+  'line-box':'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5V13',
+  'line-truck':'M5 17H2V5h13v12H9m6-9h4l3 5v4h-2m-5 0h1M9 18a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 1 1 4.6 0M20 18a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 1 1 4.6 0',
+  'line-review':'M12 2l3 6.4 7 1-5 5 1 7-6-3.4-6 3.4 1-7-5-5 7-1z',
+  'line-refund':'M4 9a9 9 0 1 1 0 6M4 4v5h5M10 9l3 3 3-3M13 12v5M10.5 14h5',
+  'line-pin':'M20 10q0 5-8 12-8-7-8-12a8 8 0 0 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  'line-store':'M4 4h16l2 6q-2 5-6.7 1-3.3 4-6.6 0Q4 15 2 10zM4 13v8h16v-8M10 21v-5h4v5',
+  'line-feedback':'M19 13v6q0 2-2 2H5q-2 0-2-2V7q0-2 2-2h6M9 16l1-4 9-9 3 3-9 9Z',
+  'line-crown':'M4 17 2 6l6 4 4-7 4 7 6-4-2 11ZM5 21h14',
+  'line-gift':'M3 8h18v5H3zM5 13v8h14v-8M12 8v13M12 8Q11 2 8 3C4 4 5 8 12 8Q13 2 16 3C20 4 19 8 12 8',
+  'line-headset':'M3 15v-4a9 9 0 0 1 18 0v6q0 4-5 4h-4M3 11h4v7H5q-2 0-2-3M21 11h-4v6h4',
+  'line-ticket':'M3 5h18v4a3 3 0 0 0 0 6v4H3v-4a3 3 0 0 0 0-6ZM14 5v2m0 4v2m0 4v2',
+};
+
 const style = computed(() => {
   const path960 = icons960[props.name];
   const path24 = icons24[props.name];
   const viewBox = path960 ? '0 -960 960 960' : '0 0 24 24';
   const path = path960 || path24 || '';
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${viewBox}' fill='${props.color || 'black'}'><path d='${path}'/></svg>`;
+  const outline = outlines[props.name];
+  const svg = outline
+    ? `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='${props.color || 'black'}' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='${outline}'/></svg>`
+    : `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${viewBox}' fill='${props.color || 'black'}'><path d='${path}'/></svg>`;
   const encodedSvg = encodeURIComponent(svg).replace(/'/g, "%27").replace(/"/g, "%22");
   
   return {

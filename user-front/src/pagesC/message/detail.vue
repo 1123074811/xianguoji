@@ -24,7 +24,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
 import { messageApi } from '@/pagesC/api/message';
 import type { MessageVO } from '@/api/types/message';
 
@@ -41,10 +42,8 @@ const typeSymbol = computed(() => {
   return '通';
 });
 
-onMounted(() => {
-  const pages = getCurrentPages();
-  const page = pages[pages.length - 1] as any;
-  const opts = page?.options || {};
+onLoad(options => {
+  const opts = options || {};
   const id = Number(opts.id || 0);
   if (id) {
     loadMessage(id);

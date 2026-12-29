@@ -83,13 +83,14 @@ describe('useCartStore - TC-FE-U-CART-001', () => {
 
   it('TC-FE-U-CART-001c: addToCart 应调用 API 并刷新计数', async () => {
     ;(cartApi.add as any).mockResolvedValue(undefined)
-    ;(cartApi.count as any).mockResolvedValue(3)
+    ;(cartApi.list as any).mockResolvedValueOnce({ items:[{skuId:10,quantity:3}],totalAmount:'30.00' })
 
     const store = useCartStore()
     await store.addToCart(10, 2)
 
     expect(cartApi.add).toHaveBeenCalledWith({ skuId: 10, quantity: 2 })
-    expect(cartApi.count).toHaveBeenCalled()
+    expect(cartApi.list).toHaveBeenCalled()
+    expect(store.items[0].quantity).toBe(3)
     expect(store.count).toBe(3)
   })
 

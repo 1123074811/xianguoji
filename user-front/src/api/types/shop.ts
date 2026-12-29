@@ -23,5 +23,6 @@ export interface DeliverySettingVO {
   minOrderAmount: string;
   baseFee: string;
   freeAmount: string;
+  availableSlots?: string[];
   timeSlots: { label: string; start: string; end: string }[];
 }

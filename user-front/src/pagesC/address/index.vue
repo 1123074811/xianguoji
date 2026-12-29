@@ -1,13 +1,5 @@
 <template>
   <view class="address-container">
-    <!-- Top Nav -->
-    <view class="header-nav">
-      <view class="left" @tap="goBack">
-        <svg-icon name="arrow-back" :size="40" color="#2E7D32" />
-        <text class="title">收货地址</text>
-      </view>
-    </view>
-
     <scroll-view scroll-y class="main-scroll">
       <!-- Address List -->
       <view class="address-list">
@@ -61,7 +53,7 @@
             placeholder="粘贴收件信息，支持自动识别姓名、手机号和地址"
             v-model="pasteText"
             auto-height
-            :maxlength="-1"
+            :maxlength="512"
           />
           <view class="paste-btn-wrap">
             <button class="paste-btn" @tap="parsePasteText">一键导入</button>
@@ -73,11 +65,11 @@
         <view class="form-grid">
           <view class="form-item">
             <text class="label">联系人</text>
-            <input class="input" placeholder="收货人姓名" v-model="newAddr.consignee" />
+            <input class="input" maxlength="32" placeholder="收货人姓名" v-model="newAddr.consignee" />
           </view>
           <view class="form-item">
             <text class="label">手机号码</text>
-            <input class="input" placeholder="11位手机号" type="tel" v-model="newAddr.phone" />
+            <input class="input" placeholder="11位手机号" type="tel" maxlength="11" inputmode="numeric" v-model="newAddr.phone" />
           </view>
         </view>
         <view class="form-item">
@@ -85,8 +77,8 @@
           <region-picker v-model="newAddr.region" placeholder="请选择省/市/区" @change="onRegionChange" />
         </view>
         <view class="form-item">
-          <text class="label">详细地址</text>
-          <textarea class="textarea" placeholder="街道、楼牌号等" auto-height :maxlength="-1" v-model="newAddr.detail" />
+          <text class="label">详细地址　{{newAddr.detail.length}} / 128</text>
+          <textarea class="textarea" placeholder="街道、楼牌号等" auto-height :maxlength="128" v-model="newAddr.detail" />
         </view>
         <view class="switch-row">
           <text class="label">设为默认地址</text>
@@ -97,7 +89,8 @@
 
     <!-- Bottom Bar -->
     <view class="bottom-bar">
-      <button class="save-btn" @tap="handleSave">{{ editingAddressId ? '保存修改' : '保存并使用' }}</button>
+      <text v-if="error" class="field-error">{{error}}</text>
+      <button class="save-btn" :loading="saving" :disabled="saving" @tap="handleSave">{{ editingAddressId ? '保存修改' : '保存并使用' }}</button>
     </view>
   </view>
 </template>
@@ -124,6 +117,8 @@ async function loadAddresses() {
 
 onMounted(() => loadAddresses());
 
+const error = ref('');
+const saving = ref(false);
 const pasteText = ref('');
 const editingAddressId = ref<number | null>(null);
 
@@ -141,10 +136,6 @@ const newAddr = ref({
   latitude: undefined as number | undefined,
 });
 
-function goBack() {
-  uni.navigateBack();
-}
-
 function handleSelect(addr: AddressVO) {
   const pages = getCurrentPages();
   const prevPage = pages[pages.length - 2] as any;
@@ -155,6 +146,7 @@ function handleSelect(addr: AddressVO) {
 }
 
 function handleEdit(addr: AddressVO) {
+  error.value = '';
   editingAddressId.value = addr.id;
   newAddr.value = {
     consignee: addr.consignee,
@@ -173,6 +165,7 @@ function handleEdit(addr: AddressVO) {
 }
 
 function resetForm() {
+  error.value = '';
   editingAddressId.value = null;
   newAddr.value = {
     consignee: '',
@@ -194,6 +187,9 @@ function cancelEdit() {
 }
 
 function onRegionChange(result: { province: string; city: string; district: string }) {
+  if (newAddr.value.province && (result.province!==newAddr.value.province || result.city!==newAddr.value.city || result.district!==newAddr.value.district)) {
+    newAddr.value.longitude = newAddr.value.latitude = undefined;
+  }
   newAddr.value.province = result.province;
   newAddr.value.city = result.city;
   newAddr.value.district = result.district;
@@ -240,8 +236,8 @@ function parsePasteText() {
   // Fallback: if no key-value found, try parsing as single-line address
   if (!consignee && !phone && !regionStr && !detail) {
     // Try to extract phone number
-    const phoneMatch = text.match(/1[3-9]\d{9}/);
-    if (phoneMatch) phone = phoneMatch[0];
+    const phoneMatch = text.match(/(?:^|[^0-9])(1[3-9]\d{9})(?![0-9])/);
+    if (phoneMatch) phone = phoneMatch[1];
 
     // Try to extract name (2-4 Chinese chars before phone)
     const nameMatch = text.match(/([\u4e00-\u9fa5]{2,4})\s*(?:1[3-9]\d{9}|电话|手机)/);
@@ -255,12 +251,22 @@ function parsePasteText() {
   }
 
   // Parse region string into province/city/district
+  if (phone && !/^1[3-9][0-9]{9}$/.test(phone)) {
+    error.value='导入的手机号格式有误，请核对11位手机号';
+    return;
+  }
+  if (consignee.length>32 || detail.length>128) {
+    error.value='导入内容过长，联系人最多32字，详细地址最多128字';
+    return;
+  }
+  error.value='';
   if (regionStr) {
     const parsed = matchRegionFromData(regionStr);
     if (parsed) {
       newAddr.value.province = parsed.province;
       newAddr.value.city = parsed.city;
       newAddr.value.district = parsed.district;
+      if (!detail) detail=text.split(parsed.district || parsed.city).pop()?.trim() || '';
       newAddr.value.region = `${parsed.province}/${parsed.city}/${parsed.district}`;
 
       // Remove matched region part from detail if detail contains it
@@ -341,6 +347,12 @@ function getLocation() {
     type: 'gcj02',
     success(loc) {
       uni.hideLoading();
+      if (!import.meta.env.VITE_TENCENT_MAP_KEY) {
+        newAddr.value.latitude=loc.latitude;
+        newAddr.value.longitude=loc.longitude;
+        uni.showToast({title:'已记录当前位置，请核对并填写收货地址',icon:'none'});
+        return;
+      }
       reverseGeocode(loc.latitude, loc.longitude);
     },
     fail() {
@@ -404,9 +416,18 @@ function reverseGeocode(latitude: number, longitude: number) {
 }
 
 async function handleSave() {
-  if (!newAddr.value.consignee || !newAddr.value.phone || !newAddr.value.province || !newAddr.value.detail) {
-    return uni.showToast({ title: '请填写完整地址信息', icon: 'none' });
-  }
+  if (saving.value) return;
+  const addr=newAddr.value;
+  addr.consignee=addr.consignee.trim();
+  addr.phone=addr.phone.trim();
+  addr.detail=addr.detail.trim();
+  if (!/^1[3-9][0-9]{9}$/.test(addr.phone)) error.value='请输入正确的11位手机号';
+  else if (!/^[\p{L}][\p{L}\p{M} ·’.'-]{0,31}$/u.test(addr.consignee)) error.value='请填写有效联系人姓名，最多32字';
+  else if (![addr.province,addr.city,addr.district].every(s=>s?.trim() && s.length<=32)) error.value='请选择完整的省、市、区县';
+  else if (!/\p{L}/u.test(addr.detail) || /[<>\p{Cc}]/u.test(addr.detail) || addr.detail.length>128) error.value='请填写街道和门牌信息，最多128字';
+  else error.value='';
+  if (error.value) return;
+  saving.value=true;
   try {
     const addressData = {
       consignee: newAddr.value.consignee,
@@ -417,8 +438,8 @@ async function handleSave() {
       detail: newAddr.value.detail,
       isDefault: newAddr.value.isDefault ? 1 : 0,
       tag: newAddr.value.tag || undefined,
-      longitude: newAddr.value.longitude,
-      latitude: newAddr.value.latitude,
+      longitude: newAddr.value.longitude==null?undefined:Number(Number(newAddr.value.longitude).toFixed(7)),
+      latitude: newAddr.value.latitude==null?undefined:Number(Number(newAddr.value.latitude).toFixed(7)),
     };
     if (editingAddressId.value) {
       await userApi.updateAddress(editingAddressId.value, addressData);
@@ -429,37 +450,20 @@ async function handleSave() {
     resetForm();
     loadAddresses();
   } catch (e) {
-    console.warn('保存地址失败', e);
+    error.value='保存未完成，请核对地址信息后重试';
+  } finally {
+    saving.value=false;
   }
 }
 </script>
 
 <style lang="scss" scoped>
+.field-error{display:block;text-align:center;color:#b42318;font-size:26rpx;padding:10rpx 0;}
 .address-container {
-  height: 100vh;
+  height: calc(100vh - var(--window-top, 0px));
   display: flex;
   flex-direction: column;
   background-color: $color-bg-page;
-}
-
-.header-nav {
-  background-color: #ffffff;
-  padding: $space-3 $space-4;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-bottom: 2rpx solid rgba($color-divider, 0.5);
-
-  .left {
-    display: flex;
-    align-items: center;
-    gap: $space-2;
-  }
-  .title {
-    font-size: $font-lg;
-    font-weight: $weight-semibold;
-    color: $color-primary;
-  }
 }
 
 .main-scroll {

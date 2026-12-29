@@ -10,6 +10,7 @@ export interface ReviewVO {
   content: string;
   images: string[];
   isAnonymous: number;
+  followup?:string;
   merchantReply?: string;
   repliedAt?: string;
   createdAt: string;

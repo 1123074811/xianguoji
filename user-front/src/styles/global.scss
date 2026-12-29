@@ -27,3 +27,9 @@ view, text, scroll-view, swiper, button, input, textarea, label, navigator, imag
   transform: scale(0.97);
   transition: all 0.1s ease;
 }
+
+/* #ifdef H5 */
+/* 保留页面和内嵌列表原生滚动，隐藏浏览器绘制的滚动条。 */
+* { scrollbar-width: none !important; }
+*::-webkit-scrollbar { display: none !important; width: 0; height: 0; }
+/* #endif */

@@ -1,14 +1,5 @@
 <template>
   <view class="evaluation-container">
-    <!-- Top Nav -->
-    <view class="header-nav">
-      <view class="left">
-        <svg-icon name="arrow-back" :size="40" color="#757575" @click="goBack" />
-        <text class="title">评价中心</text>
-      </view>
-      <view style="width: 40rpx;"></view>
-    </view>
-
     <scroll-view scroll-y class="main-scroll">
       <!-- Form Section -->
       <view class="form-section card">
@@ -118,10 +109,6 @@ const tags = computed(() => [
   { name: '差评', count: summary.value?.badCount, active: false }
 ]);
 
-function goBack() {
-  uni.navigateBack();
-}
-
 const uploading = ref(false);
 function handleUpload() {
   if (uploading.value || images.value.length >= 9) return;
@@ -170,30 +157,10 @@ async function handleSubmit() {
 
 <style lang="scss" scoped>
 .evaluation-container {
-  height: 100vh;
+  height: calc(100vh - var(--window-top, 0px));
   display: flex;
   flex-direction: column;
   background-color: $color-bg-page;
-}
-
-.header-nav {
-  background-color: #ffffff;
-  padding: $space-2 $space-4;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  z-index: 100;
-  border-bottom: 2rpx solid rgba($color-divider, 0.5);
-
-  .left {
-    display: flex;
-    align-items: center;
-    gap: $space-2;
-    .iconfont { font-size: 40rpx; color: $color-text-secondary; }
-    .title { font-size: $font-base; font-weight: bold; color: $color-primary; }
-  }
-
-  .iconfont { font-size: 40rpx; color: $color-text-secondary; }
 }
 
 .main-scroll {

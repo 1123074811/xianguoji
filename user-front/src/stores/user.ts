@@ -1,3 +1,4 @@
+import { useCartStore } from './cart';
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { authApi } from '@/api/modules/auth';
@@ -32,6 +33,9 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function logout() {
+    const cart = useCartStore();
+    cart.items = [];
+    cart.count = 0;
     userInfo.value = null;
     token.value = '';
     refreshToken.value = '';

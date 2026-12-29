@@ -34,7 +34,8 @@ export const useCartStore = defineStore('cart', () => {
 
   async function addToCart(skuId: number, quantity = 1) {
     await cartApi.add({ skuId, quantity });
-    await refreshCount();
+    // 刷新真实明细供列表和选购面板展示。写入成功后，刷新失败也不要重复提交。
+    try { await refreshList(); } catch { await refreshCount(); }
   }
 
   async function updateQty(id: number, quantity: number) {

@@ -21,7 +21,7 @@
     {
       "path": "pages/index/index",
       "style": {
-        "navigationBarTitleText": "鲜果记"
+        "navigationStyle": "custom"
       }
     },
     {
@@ -33,19 +33,20 @@
     {
       "path": "pages/cart/cart",
       "style": {
-        "navigationBarTitleText": "购物车"
+        "navigationBarTitleText": "购物袋"
       }
     },
     {
       "path": "pages/order/order",
       "style": {
+        "navigationStyle": "custom",
         "navigationBarTitleText": "我的订单"
       }
     },
     {
       "path": "pages/profile/profile",
       "style": {
-        "navigationBarTitleText": "个人中心"
+        "navigationStyle": "custom"
       }
     }
   ],
@@ -108,6 +109,7 @@
     {
       "root": "pagesC",
       "pages": [
+        { "path": "buyer/index", "style": { "navigationBarTitleText": "会员中心" } },
         {
           "path": "group-buy/index",
           "style": {
@@ -228,7 +230,7 @@
       },
       {
         "pagePath": "pages/cart/cart",
-        "text": "购物车",
+        "text": "购物袋",
         "iconPath": "static/tabbar/cart.png",
         "selectedIconPath": "static/tabbar/cart-active.png"
       },
