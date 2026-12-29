@@ -18,6 +18,7 @@ import java.util.Map;
 public class WebSocketAuthInterceptor implements HandshakeInterceptor {
 
     private final JwtUtil jwtUtil;
+    private final com.xianguoji.server.common.security.JwtBlacklistManager blacklist;
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
@@ -31,16 +32,18 @@ public class WebSocketAuthInterceptor implements HandshakeInterceptor {
         try {
             Claims claims = jwtUtil.parse(token);
             String role = claims.get("role", String.class);
-            if (!"staff".equals(role)) {
+            if (!"staff".equals(role) || !"access".equals(claims.get("type")) || blacklist.isBlacklisted(token)) {
                 log.warn("WebSocket握手拒绝: 非staff角色 role={}", role);
                 return false;
             }
+            attributes.put("device", claims.get("device", String.class));
+            attributes.put("expiresAt",claims.getExpiration().getTime());
             attributes.put("role", role);
             attributes.put("sid", claims.get("sid", Long.class));
             attributes.put("staffRole", claims.get("staffRole", String.class));
             return true;
         } catch (Exception e) {
-            log.warn("WebSocket握手拒绝: token解析失败", e);
+            log.warn("WebSocket握手拒绝: 登录凭证不可用");
             return false;
         }
     }

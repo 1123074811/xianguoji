@@ -26,6 +26,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Value("${xianguoji.security.cors.allowed-origins:}")
     private String allowedOrigins;
 
+    public static String[] trustedOrigins(String origins) {
+        return java.util.Arrays.stream(origins.split(",")).map(String::trim)
+                .filter(value -> !value.isEmpty() && !value.contains("*")).distinct().toArray(String[]::new);
+    }
+
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(loginInterceptor)
@@ -40,14 +45,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Bean
     public FilterRegistrationBean<CorsFilter> corsFilterRegistration() {
         CorsConfiguration config = new CorsConfiguration();
-        if (allowedOrigins != null && !allowedOrigins.isBlank()) {
-            for (String o : allowedOrigins.split(",")) {
-                config.addAllowedOriginPattern(o.trim());
-            }
-        } else {
-            config.addAllowedOriginPattern("http://localhost:*");
-            config.addAllowedOriginPattern("http://127.0.0.1:*");
-        }
+        for (String origin: trustedOrigins(allowedOrigins)) config.addAllowedOrigin(origin);
         config.addAllowedMethod("GET");
         config.addAllowedMethod("POST");
         config.addAllowedMethod("PUT");

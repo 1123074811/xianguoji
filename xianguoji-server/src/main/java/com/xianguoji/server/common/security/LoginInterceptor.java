@@ -46,7 +46,7 @@ public class LoginInterceptor implements HandlerInterceptor {
             if (token != null && !token.isBlank()) {
                 try {
                     Claims claims = jwtUtil.parse(token);
-                    if (!jwtBlacklistManager.isBlacklisted(token)) {
+                    if ("access".equals(claims.get("type",String.class)) && !jwtBlacklistManager.isBlacklisted(token)) {
                         String role = claims.get("role", String.class);
                         if ("staff".equals(role)) {
                             Long sid = claims.get("sid", Long.class);
@@ -76,7 +76,7 @@ public class LoginInterceptor implements HandlerInterceptor {
 
         // S-7: 仅 access token 可访问受保护接口，refresh token 仅用于 /api/auth/refresh
         String tokenType = claims.get("type", String.class);
-        if ("refresh".equals(tokenType)) {
+        if (!"access".equals(tokenType)) {
             throw new BizException(ResultCode.TOKEN_INVALID, "refresh token 不可用于业务接口");
         }
 
@@ -90,6 +90,9 @@ public class LoginInterceptor implements HandlerInterceptor {
             }
         }
 
+        if ("user".equals(role)) request.setAttribute("buyerDevice",claims.get("device",String.class));
+        if (loginRequired!=null && adminRequired==null && !"user".equals(role)) throw new BizException(ResultCode.ACCESS_DENIED);
+
         // Token 续期：剩余 < 1h 时签发新 access token，通过 response header 下发
         try {
             Date expiry = claims.getExpiration();
@@ -99,10 +102,10 @@ public class LoginInterceptor implements HandlerInterceptor {
                 if ("staff".equals(role)) {
                     Long sid = claims.get("sid", Long.class);
                     String staffRole = claims.get("staffRole", String.class);
-                    newToken = jwtUtil.issueAdminAccessToken(sid, staffRole, fp);
+                    newToken = jwtUtil.issueAdminAccessToken(sid, staffRole, fp, claims.get("device",String.class));
                 } else {
                     Long uid = claims.get("uid", Long.class);
-                    newToken = jwtUtil.issueUserAccessToken(uid, fp);
+                    newToken = jwtUtil.issueUserAccessToken(uid, fp,claims.get("device",String.class));
                 }
                 response.setHeader("X-Token-Renewal", newToken);
             }

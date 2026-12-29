@@ -53,7 +53,7 @@ public class HelpController {
 
     @Operation(summary = "提交反馈")
     @PostMapping("/feedback")
-    public R<Void> submitFeedback(@RequestBody FeedbackDto dto) {
+    public R<Void> submitFeedback(@jakarta.validation.Valid @RequestBody FeedbackDto dto) {
         if (dto.content == null || dto.content.isBlank()) {
             return R.fail(4001, "反馈内容不能为空");
         }

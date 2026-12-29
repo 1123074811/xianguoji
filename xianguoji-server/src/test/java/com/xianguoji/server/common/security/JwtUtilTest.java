@@ -43,7 +43,7 @@ class JwtUtilTest {
 
         Claims claims = jwtUtil.parse(token);
         assertEquals(String.valueOf(uid), claims.getSubject());
-        assertEquals(uid, claims.get("uid"));
+        assertEquals(uid, claims.get("uid", Long.class));
         assertEquals("user", claims.get("role"));
         assertEquals("access", claims.get("type"));
         assertEquals(fingerprint, claims.get("fp"));
@@ -65,7 +65,7 @@ class JwtUtilTest {
 
         Claims claims = jwtUtil.parse(token);
         assertEquals(String.valueOf(sid), claims.getSubject());
-        assertEquals(sid, claims.get("sid"));
+        assertEquals(sid, claims.get("sid", Long.class));
         assertEquals("staff", claims.get("role"));
         assertEquals(staffRole, claims.get("staffRole"));
         assertEquals("access", claims.get("type"));
@@ -84,7 +84,7 @@ class JwtUtilTest {
 
         Claims claims = jwtUtil.parse(token);
         assertEquals(String.valueOf(uid), claims.getSubject());
-        assertEquals(uid, claims.get("uid"));
+        assertEquals(uid, claims.get("uid", Long.class));
         assertEquals("user", claims.get("role"));
         assertEquals("refresh", claims.get("type"));
     }
@@ -103,7 +103,7 @@ class JwtUtilTest {
 
         Claims claims = jwtUtil.parse(token);
         assertEquals(String.valueOf(sid), claims.getSubject());
-        assertEquals(sid, claims.get("sid"));
+        assertEquals(sid, claims.get("sid", Long.class));
         assertEquals("staff", claims.get("role"));
         assertEquals(staffRole, claims.get("staffRole"));
         assertEquals("refresh", claims.get("type"));

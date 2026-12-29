@@ -42,6 +42,8 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
+    private final com.xianguoji.server.common.security.StaffSessions staffSessions;
+    private final com.xianguoji.server.module.buyer.BuyerSessions sessions;
     private final DemoMode demoMode;
     private final StringRedisTemplate stringRedisTemplate;
     private final UserMapper userMapper;
@@ -119,8 +121,9 @@ public class AuthServiceImpl implements AuthService {
         }
         userMapper.updateById(user);
 
-        String accessToken = jwtUtil.issueUserAccessToken(user.getId(), "");
-        String refreshToken = jwtUtil.issueUserRefreshToken(user.getId());
+        String device=sessions.open(user.getId(),jwtUtil.getUserRefreshTtlHours());
+        String accessToken = jwtUtil.issueUserAccessToken(user.getId(), "",device);
+        String refreshToken = jwtUtil.issueUserRefreshToken(user.getId(),device);
         LocalDateTime accessExpireAt = LocalDateTime.now().plusMinutes(jwtUtil.getUserAccessTtlMinutes());
         LocalDateTime refreshExpireAt = LocalDateTime.now().plusHours(jwtUtil.getUserRefreshTtlHours());
 
@@ -166,8 +169,9 @@ public class AuthServiceImpl implements AuthService {
         }
         userMapper.updateById(user);
 
-        String accessToken = jwtUtil.issueUserAccessToken(user.getId(), "");
-        String refreshToken = jwtUtil.issueUserRefreshToken(user.getId());
+        String device=sessions.open(user.getId(),jwtUtil.getUserRefreshTtlHours());
+        String accessToken = jwtUtil.issueUserAccessToken(user.getId(), "",device);
+        String refreshToken = jwtUtil.issueUserRefreshToken(user.getId(),device);
         LocalDateTime accessExpireAt = LocalDateTime.now().plusMinutes(jwtUtil.getUserAccessTtlMinutes());
         LocalDateTime refreshExpireAt = LocalDateTime.now().plusHours(jwtUtil.getUserRefreshTtlHours());
 
@@ -232,8 +236,9 @@ public class AuthServiceImpl implements AuthService {
         userMapper.updateById(user);
 
         // 4. 签发 JWT（双 token）
-        String accessToken = jwtUtil.issueUserAccessToken(user.getId(), "");
-        String refreshToken = jwtUtil.issueUserRefreshToken(user.getId());
+        String device=sessions.open(user.getId(),jwtUtil.getUserRefreshTtlHours());
+        String accessToken = jwtUtil.issueUserAccessToken(user.getId(), "",device);
+        String refreshToken = jwtUtil.issueUserRefreshToken(user.getId(),device);
         LocalDateTime accessExpireAt = LocalDateTime.now().plusMinutes(jwtUtil.getUserAccessTtlMinutes());
         LocalDateTime refreshExpireAt = LocalDateTime.now().plusHours(jwtUtil.getUserRefreshTtlHours());
 
@@ -287,16 +292,12 @@ public class AuthServiceImpl implements AuthService {
         // S-4: 登录成功，重置失败计数
         loginAttemptManager.reset(account, ip);
 
-        staff.setLastLoginAt(LocalDateTime.now());
-        staffMapper.updateById(staff);
-
-        String accessToken = jwtUtil.issueAdminAccessToken(staff.getId(), staff.getRole(), "");
-        String refreshToken = jwtUtil.issueAdminRefreshToken(staff.getId(), staff.getRole());
+        String device = staffSessions.open(staff.getId(), jwtUtil.getAdminRefreshTtlHours(),
+                staff.getPasswordHash(), staff.getRole());
+        String accessToken = jwtUtil.issueAdminAccessToken(staff.getId(), staff.getRole(), "", device);
+        String refreshToken = jwtUtil.issueAdminRefreshToken(staff.getId(), staff.getRole(), device);
         LocalDateTime accessExpireAt = LocalDateTime.now().plusMinutes(jwtUtil.getAdminAccessTtlMinutes());
         LocalDateTime refreshExpireAt = LocalDateTime.now().plusHours(jwtUtil.getAdminRefreshTtlHours());
-
-        // P2-8: 注册活跃 token
-        jwtBlacklistManager.registerActiveToken(accessToken, staff.getId(), (long) jwtUtil.getAdminAccessTtlMinutes() * 60_000);
 
         return LoginVO.builder()
                 .token(accessToken)
@@ -315,6 +316,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public void adminResetPassword(AdminResetPasswordDto dto) {
         if ("mock".equals(smsProvider)) demoMode.requireEnabled();
         Staff staff = staffMapper.selectOne(new LambdaQueryWrapper<Staff>().eq(Staff::getUsername, dto.getUsername()));
@@ -340,7 +342,9 @@ public class AuthServiceImpl implements AuthService {
             throw new BizException(ResultCode.PARAM_ERROR, "密码需≥8位且包含大小写字母和数字");
         }
         staff.setPasswordHash(passwordEncoder.encode(pwd));
+        staff.setPasswordChangedAt(LocalDateTime.now().withNano(0));
         staffMapper.updateById(staff);
+        staffSessions.endAll(staff.getId());
     }
 
     @Override
@@ -354,14 +358,11 @@ public class AuthServiceImpl implements AuthService {
             throw new BizException(ResultCode.TOKEN_INVALID, "仅 refresh token 可用于续签");
         }
 
-        // 3. 检查黑名单
-        if (jwtBlacklistManager.isBlacklisted(refreshToken)) {
+        // 3. 原子消费刷新令牌，避免两个并发请求都通过先查再写的校验。
+        long remainMs = claims.getExpiration().getTime() - System.currentTimeMillis();
+        if (!jwtBlacklistManager.consumeRefresh(refreshToken, remainMs)) {
             throw new BizException(ResultCode.TOKEN_INVALID, "refresh token 已失效");
         }
-
-        // 4. 旋转：将旧 refresh token 加入黑名单
-        long remainMs = claims.getExpiration().getTime() - System.currentTimeMillis();
-        jwtBlacklistManager.blacklist(refreshToken, remainMs);
 
         // 5. 签发新的 access + refresh
         String role = claims.get("role", String.class);
@@ -373,15 +374,14 @@ public class AuthServiceImpl implements AuthService {
         if ("staff".equals(role)) {
             Long sid = claims.get("sid", Long.class);
             String staffRole = claims.get("staffRole", String.class);
-            newAccessToken = jwtUtil.issueAdminAccessToken(sid, staffRole, "");
-            newRefreshToken = jwtUtil.issueAdminRefreshToken(sid, staffRole);
+            newAccessToken = jwtUtil.issueAdminAccessToken(sid, staffRole, "", claims.get("device", String.class));
+            newRefreshToken = jwtUtil.issueAdminRefreshToken(sid, staffRole, claims.get("device", String.class));
             accessExpireAt = LocalDateTime.now().plusMinutes(jwtUtil.getAdminAccessTtlMinutes());
             refreshExpireAt = LocalDateTime.now().plusHours(jwtUtil.getAdminRefreshTtlHours());
-            jwtBlacklistManager.registerActiveToken(newAccessToken, sid, (long) jwtUtil.getAdminAccessTtlMinutes() * 60_000);
         } else {
             Long uid = claims.get("uid", Long.class);
-            newAccessToken = jwtUtil.issueUserAccessToken(uid, "");
-            newRefreshToken = jwtUtil.issueUserRefreshToken(uid);
+            newAccessToken = jwtUtil.issueUserAccessToken(uid, "",claims.get("device",String.class));
+            newRefreshToken = jwtUtil.issueUserRefreshToken(uid,claims.get("device",String.class));
             accessExpireAt = LocalDateTime.now().plusMinutes(jwtUtil.getUserAccessTtlMinutes());
             refreshExpireAt = LocalDateTime.now().plusHours(jwtUtil.getUserRefreshTtlHours());
             jwtBlacklistManager.registerActiveToken(newAccessToken, uid, (long) jwtUtil.getUserAccessTtlMinutes() * 60_000);

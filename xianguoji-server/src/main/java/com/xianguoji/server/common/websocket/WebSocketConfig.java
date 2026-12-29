@@ -14,10 +14,13 @@ public class WebSocketConfig implements WebSocketConfigurer {
     private final AdminWebSocketHandler adminWebSocketHandler;
     private final WebSocketAuthInterceptor webSocketAuthInterceptor;
 
+    @org.springframework.beans.factory.annotation.Value("${xianguoji.security.cors.allowed-origins:}")
+    private String origins;
+
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(adminWebSocketHandler, "/ws/admin")
                 .addInterceptors(webSocketAuthInterceptor)
-                .setAllowedOriginPatterns("*");
+                .setAllowedOrigins(com.xianguoji.server.common.config.WebMvcConfig.trustedOrigins(origins));
     }
 }

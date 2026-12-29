@@ -29,11 +29,14 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequiredArgsConstructor
 public class AuthController {
+    private final com.xianguoji.server.module.buyer.BuyerSessions sessions;
 
     private final AuthService authService;
     private final StaffMapper staffMapper;
     private final JwtBlacklistManager jwtBlacklistManager;
     private final JwtUtil jwtUtil;
+    private final com.xianguoji.server.common.security.StaffSessions staffSessions;
+
 
     @Operation(summary = "发送验证码")
     @PostMapping("/api/pub/auth/sms/send")
@@ -79,6 +82,7 @@ public class AuthController {
             var claims = jwtUtil.parse(token);
             long remainMs = claims.getExpiration().getTime() - System.currentTimeMillis();
             jwtBlacklistManager.blacklist(token, remainMs);
+            sessions.end(claims.get("uid",Long.class),claims.get("device",String.class));
         }
         return R.ok();
     }
@@ -103,6 +107,7 @@ public class AuthController {
         String token = extractToken(request);
         if (token != null) {
             var claims = jwtUtil.parse(token);
+            staffSessions.end(LoginContext.sid(), claims.get("device", String.class));
             long remainMs = claims.getExpiration().getTime() - System.currentTimeMillis();
             jwtBlacklistManager.blacklist(token, remainMs);
         }

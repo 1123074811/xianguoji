@@ -50,7 +50,8 @@ public class UserServiceImpl implements UserService {
         if (user == null) throw new BizException(ResultCode.NOT_FOUND, "用户不存在");
 
         Long couponCount = userCouponMapper.selectCount(
-                new LambdaQueryWrapper<UserCoupon>().eq(UserCoupon::getUserId, uid).eq(UserCoupon::getStatus, 0));
+                new LambdaQueryWrapper<UserCoupon>().eq(UserCoupon::getUserId, uid).eq(UserCoupon::getStatus, 0)
+                        .gt(UserCoupon::getExpireAt, java.time.LocalDateTime.now()));
         Long favoriteCount = favoriteMapper.selectCount(
                 new LambdaQueryWrapper<Favorite>().eq(Favorite::getUserId, uid));
         Long footprintCount = footprintMapper.selectCount(
@@ -121,6 +122,10 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void addAddress(Long uid, AddressAddDto dto) {
+        lockAddressBook(uid);
+        long count=addressMapper.selectCount(new LambdaQueryWrapper<UserAddress>().eq(UserAddress::getUserId,uid));
+        if (count>=50) throw new BizException(ResultCode.CONFLICT,"收货地址最多50条");
+        if (count==0) dto.setIsDefault(1);
         if (dto.getIsDefault() != null && dto.getIsDefault() == 1) {
             clearDefault(uid);
         }
@@ -142,6 +147,7 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateAddress(Long uid, Long id, AddressUpdDto dto) {
+        lockAddressBook(uid);
         UserAddress existing = addressMapper.selectById(id);
         if (existing == null || !existing.getUserId().equals(uid)) {
             throw new BizException(ResultCode.NOT_FOUND, "地址不存在");
@@ -165,26 +171,35 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void deleteAddress(Long uid, Long id) {
+        lockAddressBook(uid);
         UserAddress existing = addressMapper.selectById(id);
         if (existing == null || !existing.getUserId().equals(uid)) {
             throw new BizException(ResultCode.NOT_FOUND, "地址不存在");
         }
         addressMapper.deleteById(id);
+        if (Integer.valueOf(1).equals(existing.getIsDefault())) {
+            addressMapper.update(null,new LambdaUpdateWrapper<UserAddress>().eq(UserAddress::getUserId,uid)
+                    .set(UserAddress::getIsDefault,1).last("ORDER BY updated_at DESC,id DESC LIMIT 1"));
+        }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void setDefaultAddress(Long uid, Long id) {
+        lockAddressBook(uid);
         UserAddress existing = addressMapper.selectById(id);
         if (existing == null || !existing.getUserId().equals(uid)) {
             throw new BizException(ResultCode.NOT_FOUND, "地址不存在");
         }
         clearDefault(uid);
-        UserAddress addr = new UserAddress();
-        addr.setId(id);
-        addr.setIsDefault(1);
-        addressMapper.updateById(addr);
+        existing.setIsDefault(1);
+        addressMapper.updateById(existing);
+    }
+
+    private void lockAddressBook(Long uid) {
+        userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getId,uid).last("FOR UPDATE"));
     }
 
     private void clearDefault(Long uid) {

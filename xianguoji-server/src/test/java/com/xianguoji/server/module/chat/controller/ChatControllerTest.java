@@ -49,6 +49,8 @@ class ChatControllerTest {
         chatService=mock(ChatService.class);
         JwtUtil jwt=mock(JwtUtil.class);
         Claims user=mock(Claims.class), staff=mock(Claims.class);
+        when(user.get("type",String.class)).thenReturn("access");
+        when(staff.get("type",String.class)).thenReturn("access");
         when(user.get("role",String.class)).thenReturn("user");
         when(user.get("uid",Long.class)).thenReturn(1L);
         when(staff.get("role",String.class)).thenReturn("staff");

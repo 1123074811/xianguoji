@@ -1,9 +1,10 @@
 server:
-  forward-headers-strategy: framework
+  forward-headers-strategy: native
   tomcat:
     connection-timeout: 10s
     max-swallow-size: 10MB
     remoteip:
+      internal-proxies: ${TRUSTED_PROXY_REGEX:^$}
       remote-ip-header: X-Forwarded-For
       protocol-header: X-Forwarded-Proto
     threads:
@@ -76,8 +77,6 @@ xianguoji:
       whitelist: ${HOTSPOT_WHITELIST_IPS:}
     alert:
       webhook: ${ALERT_WEBHOOK_URL:}
-    xss:
-      rich-text-paths: ${XSS_RICH_TEXT_PATHS:/api/admin/goods,/api/admin/announcement}
     alert-webhook: ${SECURITY_ALERT_WEBHOOK:}
     upload-max-size-mb: ${UPLOAD_MAX_SIZE_MB:10}
     brute-force-max-attempts: ${BRUTE_FORCE_MAX_ATTEMPTS:5}

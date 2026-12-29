@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class FootprintFavoriteController {
 
+    private final org.springframework.jdbc.core.JdbcTemplate db;
     private final FootprintMapper footprintMapper;
     private final FavoriteMapper favoriteMapper;
     private final ProductMapper productMapper;
@@ -49,6 +50,7 @@ public class FootprintFavoriteController {
     @LoginRequired
     public R<Void> addFootprint(@PathVariable Long productId) {
         Long uid = LoginContext.uid();
+        if (db.queryForObject("SELECT COUNT(*) FROM buyer_preference WHERE user_id=? AND history=0", Integer.class,uid)>0) return R.ok();
         Footprint existing = footprintMapper.selectOne(
                 new LambdaQueryWrapper<Footprint>()
                         .eq(Footprint::getUserId, uid)

@@ -55,6 +55,12 @@ import static org.mockito.Mockito.*;
  */
 @ExtendWith(MockitoExtension.class)
 class UserServiceImplTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void initAddressMetadata() {
+        var config = new com.baomidou.mybatisplus.core.MybatisConfiguration();
+        var assistant = new org.apache.ibatis.builder.MapperBuilderAssistant(config, "address-test");
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, UserAddress.class);
+    }
 
     @Mock
     private UserMapper userMapper;
@@ -274,7 +280,8 @@ class UserServiceImplTest {
      * TC-UT-USER-007: 新增地址 - 不设默认
      */
     @Test
-    void addAddress_shouldNotSetDefault_whenIsDefaultIsNull() {
+    void addAddress_shouldNotReplaceExistingDefault_whenIsDefaultIsNull() {
+        when(addressMapper.selectCount(any())).thenReturn(1L);
         // Arrange
         AddressAddDto dto = new AddressAddDto();
         dto.setConsignee("张三");

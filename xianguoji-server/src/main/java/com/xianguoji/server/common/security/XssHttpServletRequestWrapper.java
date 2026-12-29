@@ -2,18 +2,16 @@ package com.xianguoji.server.common.security;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.ValueNode;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
-import org.springframework.util.StringUtils;
 
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.Map;
@@ -21,12 +19,20 @@ import java.util.Map;
 /**
  * XSS 请求包装器
  * - getParameter / getParameterValues / getHeader: 对纯文本做 HTML 实体编码
- * - getInputStream / getReader: 对 JSON 请求体递归清洗 String 值
+ * - getInputStream: 校验 JSON 结构、深度及体积
  * - 缓存 body 为 byte[]，避免下游再次读取流时为空
  */
 public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    static final int MAX_BODY = 512 * 1024;
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper(
+            com.fasterxml.jackson.core.JsonFactory.builder()
+                .streamReadConstraints(com.fasterxml.jackson.core.StreamReadConstraints.builder()
+                    .maxNestingDepth(32).maxNumberLength(48).maxStringLength(65535).build())
+                .build())
+            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
     /** 缓存的请求体 */
     private byte[] cachedBody;
@@ -56,12 +62,9 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
 
     @Override
     public Map<String, String[]> getParameterMap() {
-        Map<String, String[]> map = super.getParameterMap();
-        map.forEach((key, values) -> {
-            for (int i = 0; i < values.length; i++) {
-                values[i] = cleanXss(values[i]);
-            }
-        });
+        Map<String,String[]> map = new java.util.LinkedHashMap<>();
+        super.getParameterMap().forEach((key, values) -> map.put(key,
+                java.util.Arrays.stream(values).map(XssHttpServletRequestWrapper::cleanXss).toArray(String[]::new)));
         return map;
     }
 
@@ -91,64 +94,33 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
                         .toList());
     }
 
-    // ==================== Body 清洗 ====================
-
-    /**
-     * 读取并缓存 body，若是 JSON 则递归清洗 String 值
-     */
-    private byte[] getCachedBody() throws IOException {
-        if (cachedBody != null) {
-            return cachedBody;
+    // 在进入控制器前对有长度和分块传输的 JSON 应用同一预算，不改写密码、签名或合法标点。
+    int prepare() throws IOException {
+        if (getContentLengthLong()>MAX_BODY) return 413;
+        cachedBody = super.getInputStream().readNBytes(MAX_BODY+1);
+        if (cachedBody.length>MAX_BODY) return 413;
+        if (cachedBody.length==0) return 0;
+        try {
+            JsonNode node=OBJECT_MAPPER.readTree(cachedBody);
+            return node!=null && !node.isNull() && valid(node) ? 0 : 400;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException | ArithmeticException | NumberFormatException ex) {
+            return 400;
         }
-        byte[] raw = super.getInputStream().readAllBytes();
-        String contentType = getContentType();
-
-        if (contentType != null && contentType.contains("application/json")) {
-            try {
-                JsonNode root = OBJECT_MAPPER.readTree(raw);
-                JsonNode cleaned = cleanJsonNode(root);
-                cachedBody = OBJECT_MAPPER.writeValueAsBytes(cleaned);
-            } catch (Exception e) {
-                // JSON 解析失败，直接转义原始文本
-                cachedBody = cleanXss(new String(raw, StandardCharsets.UTF_8))
-                        .getBytes(StandardCharsets.UTF_8);
-            }
-        } else {
-            // 非 JSON body 不做清洗（multipart 等由 XssFilter 排除，不会走到这里）
-            cachedBody = raw;
-        }
-        return cachedBody;
     }
 
-    /**
-     * 递归清洗 JSON 节点中的 String 值
-     */
-    private JsonNode cleanJsonNode(JsonNode node) {
-        if (node.isObject()) {
-            ObjectNode obj = (ObjectNode) node;
-            ObjectNode newObj = OBJECT_MAPPER.createObjectNode();
-            obj.fields().forEachRemaining(entry -> {
-                if (entry.getValue().isTextual()) {
-                    newObj.put(entry.getKey(), cleanXss(entry.getValue().asText()));
-                } else {
-                    newObj.set(entry.getKey(), cleanJsonNode(entry.getValue()));
-                }
-            });
-            return newObj;
-        } else if (node.isArray()) {
-            ArrayNode arr = (ArrayNode) node;
-            ArrayNode newArr = OBJECT_MAPPER.createArrayNode();
-            for (JsonNode element : arr) {
-                newArr.add(cleanJsonNode(element));
-            }
-            return newArr;
-        }
-        return node;
+    private boolean valid(JsonNode node) {
+        if (node==null || node.isMissingNode() || node.size()>500) return false;
+        if (node.isNumber() && Math.abs((long)node.decimalValue().scale())>16) return false;
+        if (node.isTextual() && node.textValue().indexOf(0)>=0) return false;
+        for (var it=node.fieldNames();it.hasNext();) if (it.next().length()>128) return false;
+        for (JsonNode child:node) if (!valid(child)) return false;
+        return true;
     }
 
     @Override
     public ServletInputStream getInputStream() throws IOException {
-        byte[] body = getCachedBody();
+        if (cachedBody==null) return super.getInputStream();
+        byte[] body = cachedBody;
         ByteArrayInputStream bais = new ByteArrayInputStream(body);
         return new ServletInputStream() {
             @Override
@@ -164,6 +136,14 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
         };
     }
 
+    @Override
+    public BufferedReader getReader() throws IOException {
+        if (cachedBody == null) return super.getReader();
+        String encoding = getCharacterEncoding();
+        return new BufferedReader(new InputStreamReader(getInputStream(),
+                encoding == null ? StandardCharsets.UTF_8.name() : encoding));
+    }
+
     // ==================== XSS 清洗核心 ====================
 
     /**
@@ -174,7 +154,7 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
      * - / 编码会破坏 URL（imageUrl/avatar）、日期 "2024/01/01"、地址中的 "/"
      * - & 编码会与 querystring/已转义文本叠加导致双重转义
      * - ' 在 JSON / SQL 参数化场景下不构成 XSS 风险
-     * 真正危险的是 HTML 标签注入，转义 < > " 即可阻断 90% 以上 XSS 向量；
+     * 输出时仍应按 HTML、属性和 URL 等上下文处理；
      * 富文本内容仍由 RichTextSanitizer (Jsoup) 二次清洗。
      */
     public static String cleanXss(String value) {

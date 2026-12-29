@@ -75,6 +75,10 @@ public class OssService {
             throw new BizException(ResultCode.PARAM_ERROR, "不支持的文件类型");
         }
 
+        String expectedType = "image/" + ("jpg".equalsIgnoreCase(ext) ? "jpeg" : ext.toLowerCase(java.util.Locale.ROOT));
+        if (contentType==null || !expectedType.equalsIgnoreCase(contentType))
+            throw new BizException(ResultCode.PARAM_ERROR,"文件格式与扩展名不匹配");
+
         // S-10: 文件大小校验
         long maxBytes = (long) maxSizeMb * 1024 * 1024;
         if (file.getSize() > maxBytes) {
@@ -84,8 +88,8 @@ public class OssService {
         // S-10: magic number 校验（真实文件类型）
         try (InputStream in = file.getInputStream()) {
             byte[] header = new byte[12];
-            int read = in.read(header);
-            if (read < 4) {
+            int read = in.readNBytes(header,0,header.length);
+            if (read < header.length) {
                 throw new BizException(ResultCode.PARAM_ERROR, "文件内容异常");
             }
             String hexHeader = bytesToHex(header).toUpperCase();
@@ -149,6 +153,16 @@ public class OssService {
             sb.append(String.format("%02X", b));
         }
         return sb.toString();
+    }
+
+    public String deliveryProof(String url) {
+        if (url == null || url.isBlank()) return null;
+        String base = localStorage ? uploadDomain.replaceAll("/+$", "") + "/" : buildUrl("");
+        String key = url.startsWith(base) ? url.substring(base.length()) :
+                localStorage && url.startsWith("/static/") ? url.substring("/static/".length()) : "";
+        if (url.length()>500 || !key.matches("admin/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-f0-9]{32}[.](jpg|jpeg|png|webp|gif)"))
+            throw new BizException(ResultCode.PARAM_ERROR, "请使用本站上传的交付凭证");
+        return localStorage ? "/static/" + key : url;
     }
 
     private String buildUrl(String key) {

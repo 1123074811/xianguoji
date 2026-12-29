@@ -41,7 +41,7 @@ public class TraceFilter extends OncePerRequestFilter {
                                    HttpServletResponse response,
                                    FilterChain filterChain) throws ServletException, IOException {
         String traceId = request.getHeader("X-Trace-Id");
-        if (traceId == null || traceId.isBlank()) {
+        if (traceId == null || !traceId.matches("[a-zA-Z0-9_-]{1,64}")) {
             traceId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         }
 

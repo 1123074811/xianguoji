@@ -35,8 +35,33 @@ class StaffServiceTest extends AbstractServiceTest {
     @Mock
     private StaffMapper staffMapper;
 
+    @Mock private com.xianguoji.server.common.security.StaffSessions staffSessions;
     @InjectMocks
     private StaffServiceImpl staffService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void ownerContext() {
+        com.xianguoji.server.common.security.LoginContext.set(
+            com.xianguoji.server.common.security.LoginUser.builder().sid(99L).staffRole("owner").build());
+    }
+    @org.junit.jupiter.api.AfterEach
+    void clearActor() {
+        com.xianguoji.server.common.security.LoginContext.clear();
+    }
+
+    @Test void cannotRemoveOwner() {
+        Staff owner=createStaff(2L,"shop","Owner","");
+        owner.setRole("owner");
+        when(staffMapper.selectById(2L)).thenReturn(owner);
+        assertThrows(BizException.class,()->staffService.deleteStaff(2L));
+        verify(staffMapper,never()).deleteById(2L);
+    }
+
+    @Test void rejectWeakPassword() {
+        StaffAddDto dto=new StaffAddDto();
+        dto.setPassword("short");
+        assertThrows(BizException.class,()->staffService.addStaff(dto));
+    }
 
     @Nested
     @DisplayName("staffPage")
@@ -90,10 +115,10 @@ class StaffServiceTest extends AbstractServiceTest {
             // Arrange
             StaffAddDto dto = new StaffAddDto();
             dto.setUsername("newstaff");
-            dto.setPassword("password123");
+            dto.setPassword("Password123");
             dto.setName("New Staff");
             dto.setPhone("1234567890");
-            dto.setRole("staff");
+            dto.setRole("packer");
             
             when(staffMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
             when(staffMapper.insert(any(Staff.class))).thenReturn(1);
@@ -111,7 +136,7 @@ class StaffServiceTest extends AbstractServiceTest {
             // Arrange
             StaffAddDto dto = new StaffAddDto();
             dto.setUsername("admin");
-            dto.setPassword("password123");
+            dto.setPassword("Password123");
             
             Staff existing = createStaff(1L, "admin", "Admin User", "1234567890");
             when(staffMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(existing);
@@ -173,6 +198,7 @@ class StaffServiceTest extends AbstractServiceTest {
         void deleteStaff_shouldDelete_success() {
             // Arrange
             Long id = 1L;
+            when(staffMapper.selectById(id)).thenReturn(createStaff(id,"employee","Employee",""));
             when(staffMapper.deleteById(id)).thenReturn(1);
 
             // Act
@@ -231,9 +257,9 @@ class StaffServiceTest extends AbstractServiceTest {
             // Arrange
             Long sid = 1L;
             String oldPassword = "oldPassword";
-            String newPassword = "newPassword";
+            String newPassword = "newPassword123";
             Staff staff = createStaff(sid, "admin", "Admin User", "1234567890");
-            staff.setPasswordHash("$2a$10$encodedHash");
+            staff.setPasswordHash(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(oldPassword));
             
             when(staffMapper.selectById(sid)).thenReturn(staff);
             when(staffMapper.updateById(any(Staff.class))).thenReturn(1);
@@ -251,7 +277,7 @@ class StaffServiceTest extends AbstractServiceTest {
             // Arrange
             Long sid = 1L;
             String oldPassword = "wrongPassword";
-            String newPassword = "newPassword";
+            String newPassword = "newPassword123";
             Staff staff = createStaff(sid, "admin", "Admin User", "1234567890");
             staff.setPasswordHash("$2a$10$encodedHash");
             

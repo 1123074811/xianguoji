@@ -7,5 +7,6 @@ import lombok.Data;
 public class BindPhoneDto {
 
     @NotBlank(message = "code不能为空")
+    @jakarta.validation.constraints.Size(max=256,message="长度或数量超出上限256")
     private String code;
 }

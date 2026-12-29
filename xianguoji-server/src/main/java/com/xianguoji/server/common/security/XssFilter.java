@@ -2,108 +2,71 @@ package com.xianguoji.server.common.security;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
-import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-
 import java.io.IOException;
-import java.util.List;
-import java.util.Set;
+import java.util.Locale;
 
-/**
- * XSS 过滤器
- * - 紧跟 TraceFilter 之后执行
- * - 路径排除：验证码、上传、swagger、actuator、静态资源
- * - 内容排除：multipart/form-data、image/*
- * - 富文本路径仅做 header/param 转义，跳过 body 转义
- */
-@Slf4j
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class XssFilter extends OncePerRequestFilter {
-
-    /** 排除的路径前缀 */
-    private static final Set<String> EXCLUDED_PATHS = Set.of(
-            "/api/pub/captcha",
-            "/api/admin/upload",
-            "/api/u/upload",
-            "/swagger-ui",
-            "/v3/api-docs",
-            "/actuator",
-            "/static",
-            "/ws",
-            "/webjars",
-            "/druid"
-    );
-
-    /** 富文本路径：仅转义 header/param，跳过 body */
-    private List<String> richTextPaths;
-
-    @Value("${xianguoji.security.xss.rich-text-paths:/api/admin/goods,/api/admin/announcement}")
-    public void setRichTextPaths(String paths) {
-        this.richTextPaths = List.of(paths.split(","));
-    }
-
     @Override
-    protected void doFilterInternal(HttpServletRequest request,
-                                    HttpServletResponse response,
-                                    FilterChain filterChain) throws ServletException, IOException {
-        String uri = request.getRequestURI();
-
-        // 路径排除
-        if (isExcludedPath(uri)) {
-            filterChain.doFilter(request, response);
+    protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,
+                                    FilterChain chain) throws ServletException, IOException {
+        if (!request.getRequestURI().startsWith("/api/")) {
+            chain.doFilter(request,response);
             return;
         }
-
-        // 内容类型排除：multipart / image 不读 body
-        String contentType = request.getContentType();
-        if (contentType != null && (
-                contentType.startsWith("multipart/form-data")
-                || contentType.startsWith("image/"))) {
-            filterChain.doFilter(request, response);
+        String type=String.valueOf(request.getContentType()).toLowerCase(Locale.ROOT).split(";",2)[0].trim();
+        boolean upload=type.equals("multipart/form-data");
+        if (!upload && request.getContentLengthLong()>XssHttpServletRequestWrapper.MAX_BODY) {
+            reject(response,413);
             return;
         }
+        if (!upload && !validQuery(request)) {
+            reject(response,400);
+            return;
+        }
+        XssHttpServletRequestWrapper wrapper = new XssHttpServletRequestWrapper(request);
+        if (type.equals("application/json") || type.endsWith("+json")) {
+            int status=wrapper.prepare();
+            if (status!=0) {
+                reject(response,status);
+                return;
+            }
+        }
+        chain.doFilter(upload?request:wrapper,response);
+    }
 
-        // 富文本路径：包装但跳过 body 清洗
-        if (isRichTextPath(uri)) {
-            XssHttpServletRequestWrapper wrapper = new XssHttpServletRequestWrapper(request) {
-                @Override
-                public ServletInputStream getInputStream() throws IOException {
-                    // 富文本路径不清洗 body，直接透传原始流
-                    return super.getRequest().getInputStream();
-                }
+    private boolean validQuery(HttpServletRequest request) {
+        var params=request.getParameterMap();
+        if (params.size()>100) return false;
+        for (var entry:params.entrySet()) {
+            String key=entry.getKey();
+            int max=switch(key) {
+                case "page","pageNum" -> 1000000;
+                case "size","pageSize" -> 100;
+                default -> 0;
             };
-            filterChain.doFilter(wrapper, response);
-            return;
-        }
-
-        // 普通路径：完整 XSS 包装
-        filterChain.doFilter(new XssHttpServletRequestWrapper(request), response);
-    }
-
-    private boolean isExcludedPath(String uri) {
-        for (String prefix : EXCLUDED_PATHS) {
-            if (uri.startsWith(prefix)) {
-                return true;
+            String[] values=entry.getValue();
+            if (key.length()>100 || values.length>200 || (max>0 && values.length!=1)) return false;
+            for (String value:values) {
+                if (value.length()>2048 || value.indexOf(0)>=0) return false;
+                if ((key.equals("q")||key.equals("keyword")) && value.length()>128) return false;
+                if (max>0 && (!value.matches("[1-9][0-9]{0,6}") || Integer.parseInt(value)>max)) return false;
             }
         }
-        return false;
+        return true;
     }
 
-    private boolean isRichTextPath(String uri) {
-        if (richTextPaths == null) return false;
-        for (String prefix : richTextPaths) {
-            if (uri.startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
+    private void reject(HttpServletResponse response,int status) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        String message=status==413?"请求内容过大":"请检查请求格式、页码或字段长度";
+        response.getWriter().write("{\"code\":4000,\"msg\":\""+message+"\",\"data\":null}");
     }
 }

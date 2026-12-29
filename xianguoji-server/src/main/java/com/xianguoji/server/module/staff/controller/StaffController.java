@@ -3,7 +3,6 @@ package com.xianguoji.server.module.staff.controller;
 import com.xianguoji.server.common.annotation.AdminRequired;
 import com.xianguoji.server.common.result.PageVO;
 import com.xianguoji.server.common.result.R;
-import com.xianguoji.server.common.security.JwtBlacklistManager;
 import com.xianguoji.server.common.security.JwtUtil;
 import com.xianguoji.server.common.security.LoginContext;
 import com.xianguoji.server.module.staff.dto.StaffAddDto;
@@ -30,7 +29,7 @@ public class StaffController {
 
     private final StaffService staffService;
     private final StaffMapper staffMapper;
-    private final JwtBlacklistManager jwtBlacklistManager;
+    private final com.xianguoji.server.common.security.StaffSessions staffSessions;
     private final JwtUtil jwtUtil;
 
     @Operation(summary = "当前员工安全信息")
@@ -61,7 +60,7 @@ public class StaffController {
 
     @Operation(summary = "更新员工")
     @PutMapping("/{id}")
-    public R<Void> update(@PathVariable Long id, @RequestBody StaffUpdDto dto) {
+    public R<Void> update(@PathVariable Long id, @jakarta.validation.Valid @RequestBody StaffUpdDto dto) {
         staffService.updateStaff(id, dto);
         return R.ok();
     }
@@ -93,12 +92,8 @@ public class StaffController {
     @AdminRequired
     public R<Map<String, Integer>> logoutOtherDevices(HttpServletRequest request) {
         String token = extractToken(request);
-        String currentJti = "";
-        if (token != null && !token.isBlank()) {
-            var claims = jwtUtil.parse(token);
-            currentJti = claims.getId() != null ? claims.getId() : "";
-        }
-        int count = jwtBlacklistManager.blacklistAllForUser(LoginContext.sid(), currentJti);
+        String device = jwtUtil.parse(token).get("device", String.class);
+        int count = staffSessions.endOthers(LoginContext.sid(), device);
         return R.ok(Map.of("count", count));
     }
 

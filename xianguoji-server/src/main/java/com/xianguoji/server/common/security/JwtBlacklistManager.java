@@ -126,6 +126,12 @@ public class JwtBlacklistManager {
         return count;
     }
 
+    /** Only one concurrent refresh request may rotate this token. */
+    public boolean consumeRefresh(String token, long remainMs) {
+        return remainMs > 0 && Boolean.TRUE.equals(stringRedisTemplate.opsForValue().setIfAbsent(
+                BLACKLIST_PREFIX + extractJti(token), "1", remainMs, TimeUnit.MILLISECONDS));
+    }
+
     private String extractJti(String token) {
         try {
             // 从 token claims 中提取 jti，不依赖 JwtUtil 避免循环依赖

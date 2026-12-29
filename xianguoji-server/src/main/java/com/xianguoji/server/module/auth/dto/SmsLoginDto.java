@@ -12,5 +12,6 @@ public class SmsLoginDto {
     private String phone;
 
     @NotBlank(message = "验证码不能为空")
+    @jakarta.validation.constraints.Pattern(regexp="[0-9]{4,8}",message="验证码格式不正确")
     private String code;
 }

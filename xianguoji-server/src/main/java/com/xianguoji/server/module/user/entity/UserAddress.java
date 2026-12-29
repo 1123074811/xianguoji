@@ -23,7 +23,9 @@ public class UserAddress {
     private String detail;
     private String tag;
     private Integer isDefault;
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy=com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
     private BigDecimal longitude;
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy=com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
     private BigDecimal latitude;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

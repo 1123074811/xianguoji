@@ -86,6 +86,8 @@ class AuthServiceImplTest {
     @Mock
     private ValueOperations<String, String> valueOperations;
 
+    @Mock private com.xianguoji.server.common.security.StaffSessions staffSessions;
+    @Mock private com.xianguoji.server.module.buyer.BuyerSessions sessions;
     @Mock private DemoMode demoMode;
 
     @InjectMocks
@@ -120,8 +122,8 @@ class AuthServiceImplTest {
             user.setId(1L);
             return 1;
         });
-        when(jwtUtil.issueUserAccessToken(anyLong(), anyString())).thenReturn("access-token");
-        when(jwtUtil.issueUserRefreshToken(anyLong())).thenReturn("refresh-token");
+        when(jwtUtil.issueUserAccessToken(anyLong(), anyString(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("access-token");
+        when(jwtUtil.issueUserRefreshToken(anyLong(),org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("refresh-token");
         when(jwtUtil.getUserAccessTtlMinutes()).thenReturn(120);
         when(jwtUtil.getUserRefreshTtlHours()).thenReturn(168);
 
@@ -157,8 +159,8 @@ class AuthServiceImplTest {
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn("1234");
         when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(existingUser);
-        when(jwtUtil.issueUserAccessToken(anyLong(), anyString())).thenReturn("access-token");
-        when(jwtUtil.issueUserRefreshToken(anyLong())).thenReturn("refresh-token");
+        when(jwtUtil.issueUserAccessToken(anyLong(), anyString(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("access-token");
+        when(jwtUtil.issueUserRefreshToken(anyLong(),org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("refresh-token");
         when(jwtUtil.getUserAccessTtlMinutes()).thenReturn(120);
         when(jwtUtil.getUserRefreshTtlHours()).thenReturn(168);
 
@@ -232,9 +234,9 @@ class AuthServiceImplTest {
         when(claims.getExpiration()).thenReturn(new java.util.Date(System.currentTimeMillis() + 3600000));
 
         when(jwtUtil.parse(oldRefreshToken)).thenReturn(claims);
-        when(jwtBlacklistManager.isBlacklisted(oldRefreshToken)).thenReturn(false);
-        when(jwtUtil.issueUserAccessToken(anyLong(), anyString())).thenReturn("new-access-token");
-        when(jwtUtil.issueUserRefreshToken(anyLong())).thenReturn("new-refresh-token");
+        when(jwtBlacklistManager.consumeRefresh(eq(oldRefreshToken), anyLong())).thenReturn(true);
+        when(jwtUtil.issueUserAccessToken(anyLong(), anyString(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("new-access-token");
+        when(jwtUtil.issueUserRefreshToken(anyLong(),org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("new-refresh-token");
         when(jwtUtil.getUserAccessTtlMinutes()).thenReturn(120);
         when(jwtUtil.getUserRefreshTtlHours()).thenReturn(168);
 
@@ -245,7 +247,7 @@ class AuthServiceImplTest {
         assertNotNull(result);
         assertEquals("new-access-token", result.getToken());
         assertEquals("new-refresh-token", result.getRefreshToken());
-        verify(jwtBlacklistManager).blacklist(eq(oldRefreshToken), anyLong());
+        verify(jwtBlacklistManager).consumeRefresh(eq(oldRefreshToken), anyLong());
         verify(jwtBlacklistManager).registerActiveToken(anyString(), anyLong(), anyLong());
     }
 
@@ -275,7 +277,8 @@ class AuthServiceImplTest {
         when(claims.get("type", String.class)).thenReturn("refresh");
 
         when(jwtUtil.parse(blacklistedToken)).thenReturn(claims);
-        when(jwtBlacklistManager.isBlacklisted(blacklistedToken)).thenReturn(true);
+        when(claims.getExpiration()).thenReturn(new java.util.Date(System.currentTimeMillis() + 3600000));
+        when(jwtBlacklistManager.consumeRefresh(eq(blacklistedToken), anyLong())).thenReturn(false);
 
         // Act & Assert
         BizException exception = assertThrows(BizException.class, () -> authService.refreshToken(blacklistedToken));
@@ -298,9 +301,10 @@ class AuthServiceImplTest {
         when(claims.getExpiration()).thenReturn(new java.util.Date(System.currentTimeMillis() + 3600000));
 
         when(jwtUtil.parse(oldRefreshToken)).thenReturn(claims);
-        when(jwtBlacklistManager.isBlacklisted(oldRefreshToken)).thenReturn(false);
-        when(jwtUtil.issueAdminAccessToken(anyLong(), anyString(), anyString())).thenReturn("new-admin-access-token");
-        when(jwtUtil.issueAdminRefreshToken(anyLong(), anyString())).thenReturn("new-admin-refresh-token");
+        when(jwtBlacklistManager.consumeRefresh(eq(oldRefreshToken), anyLong())).thenReturn(true);
+        when(claims.get("device", String.class)).thenReturn("test-device");
+        when(jwtUtil.issueAdminAccessToken(anyLong(), anyString(), anyString(), eq("test-device"))).thenReturn("new-admin-access-token");
+        when(jwtUtil.issueAdminRefreshToken(anyLong(), anyString(), eq("test-device"))).thenReturn("new-admin-refresh-token");
         when(jwtUtil.getAdminAccessTtlMinutes()).thenReturn(30);
         when(jwtUtil.getAdminRefreshTtlHours()).thenReturn(12);
 
@@ -372,8 +376,8 @@ class AuthServiceImplTest {
             user.setId(10L);
             return 1;
         });
-        when(jwtUtil.issueUserAccessToken(anyLong(), anyString())).thenReturn("wx-access-token");
-        when(jwtUtil.issueUserRefreshToken(anyLong())).thenReturn("wx-refresh-token");
+        when(jwtUtil.issueUserAccessToken(anyLong(), anyString(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("wx-access-token");
+        when(jwtUtil.issueUserRefreshToken(anyLong(),org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("wx-refresh-token");
         when(jwtUtil.getUserAccessTtlMinutes()).thenReturn(120);
         when(jwtUtil.getUserRefreshTtlHours()).thenReturn(168);
 
@@ -406,8 +410,8 @@ class AuthServiceImplTest {
         existingUser.setWxOpenid("existing_openid");
         existingUser.setStatus(1);
         when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(existingUser);
-        when(jwtUtil.issueUserAccessToken(anyLong(), anyString())).thenReturn("wx-access-token");
-        when(jwtUtil.issueUserRefreshToken(anyLong())).thenReturn("wx-refresh-token");
+        when(jwtUtil.issueUserAccessToken(anyLong(), anyString(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("wx-access-token");
+        when(jwtUtil.issueUserRefreshToken(anyLong(),org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("wx-refresh-token");
         when(jwtUtil.getUserAccessTtlMinutes()).thenReturn(120);
         when(jwtUtil.getUserRefreshTtlHours()).thenReturn(168);
 
@@ -441,7 +445,7 @@ class AuthServiceImplTest {
         staff.setRole("OWNER");
 
         jakarta.servlet.http.HttpServletRequest request = mock(jakarta.servlet.http.HttpServletRequest.class);
-        when(request.getHeader("X-Forwarded-For")).thenReturn("127.0.0.1");
+        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(startsWith("captcha:"))).thenReturn("1234");
@@ -468,7 +472,7 @@ class AuthServiceImplTest {
         dto.setCaptchaCode("1234");
 
         jakarta.servlet.http.HttpServletRequest request = mock(jakarta.servlet.http.HttpServletRequest.class);
-        when(request.getHeader("X-Forwarded-For")).thenReturn("127.0.0.1");
+        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
         // checkLocked throws ACCESS_DENIED
         doThrow(new BizException(ResultCode.ACCESS_DENIED, "账户已锁定，请15分钟后重试"))
@@ -499,14 +503,15 @@ class AuthServiceImplTest {
         staff.setRole("OWNER");
 
         jakarta.servlet.http.HttpServletRequest request = mock(jakarta.servlet.http.HttpServletRequest.class);
-        when(request.getHeader("X-Forwarded-For")).thenReturn("127.0.0.1");
+        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(startsWith("captcha:"))).thenReturn("1234");
         when(staffMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(staff);
         doNothing().when(loginAttemptManager).checkLocked(anyString(), anyString());
-        when(jwtUtil.issueAdminAccessToken(anyLong(), anyString(), anyString())).thenReturn("admin-access-token");
-        when(jwtUtil.issueAdminRefreshToken(anyLong(), anyString())).thenReturn("admin-refresh-token");
+        when(staffSessions.open(anyLong(), anyInt(), anyString(), anyString())).thenReturn("test-device");
+        when(jwtUtil.issueAdminAccessToken(anyLong(), anyString(), anyString(), eq("test-device"))).thenReturn("admin-access-token");
+        when(jwtUtil.issueAdminRefreshToken(anyLong(), anyString(), eq("test-device"))).thenReturn("admin-refresh-token");
         when(jwtUtil.getAdminAccessTtlMinutes()).thenReturn(30);
         when(jwtUtil.getAdminRefreshTtlHours()).thenReturn(12);
 
@@ -534,7 +539,10 @@ class AuthServiceImplTest {
         when(jwtUtil.parse(token)).thenReturn(claims);
 
         when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
-        new AuthController(authService, staffMapper, jwtBlacklistManager, jwtUtil).userLogout(request);
+        when(claims.get("uid",Long.class)).thenReturn(7L);
+        when(claims.get("device",String.class)).thenReturn("test-device");
+        new AuthController(sessions,authService, staffMapper, jwtBlacklistManager, jwtUtil, staffSessions).userLogout(request);
+        verify(sessions).end(7L,"test-device");
 
         // Assert
         verify(jwtBlacklistManager).blacklist(eq(token), anyLong());
@@ -552,13 +560,13 @@ class AuthServiceImplTest {
         when(claims.get("type", String.class)).thenReturn("refresh");
 
         when(jwtUtil.parse(oldRefreshToken)).thenReturn(claims);
-        when(jwtBlacklistManager.isBlacklisted(oldRefreshToken)).thenReturn(false);
+        when(jwtBlacklistManager.consumeRefresh(eq(oldRefreshToken), anyLong())).thenReturn(true);
 
         // Act - refreshToken方法会将旧refresh token加入黑名单
         authService.refreshToken(oldRefreshToken);
 
         // Assert - 旧refresh token应被blacklist
-        verify(jwtBlacklistManager).blacklist(eq(oldRefreshToken), anyLong());
+        verify(jwtBlacklistManager).consumeRefresh(eq(oldRefreshToken), anyLong());
     }
 
     @Test
@@ -592,7 +600,7 @@ class AuthServiceImplTest {
         dto.setPhone("13800138001");
 
         jakarta.servlet.http.HttpServletRequest request = mock(jakarta.servlet.http.HttpServletRequest.class);
-        when(request.getHeader("X-Forwarded-For")).thenReturn("127.0.0.1");
+        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
         // SmsRateLimiter.check throws when rate limited
         doThrow(new BizException(ResultCode.RATE_LIMITED, "验证码发送过于频繁，请60秒后重试"))
@@ -622,8 +630,8 @@ class AuthServiceImplTest {
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn("1234");
         when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(existingUser);
-        when(jwtUtil.issueUserAccessToken(anyLong(), anyString())).thenReturn("access-token");
-        when(jwtUtil.issueUserRefreshToken(anyLong())).thenReturn("refresh-token");
+        when(jwtUtil.issueUserAccessToken(anyLong(), anyString(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("access-token");
+        when(jwtUtil.issueUserRefreshToken(anyLong(),org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn("refresh-token");
         when(jwtUtil.getUserAccessTtlMinutes()).thenReturn(120);
         when(jwtUtil.getUserRefreshTtlHours()).thenReturn(168);
 

@@ -9,6 +9,7 @@ import lombok.Data;
 public class AdminResetPasswordDto {
 
     @NotBlank(message = "账号不能为空")
+    @jakarta.validation.constraints.Size(max=32)
     private String username;
 
     @NotBlank(message = "手机号不能为空")
@@ -16,6 +17,7 @@ public class AdminResetPasswordDto {
     private String phone;
 
     @NotBlank(message = "验证码不能为空")
+    @jakarta.validation.constraints.Pattern(regexp="[0-9]{4,8}",message="验证码格式不正确")
     private String code;
 
     @NotBlank(message = "新密码不能为空")

@@ -1,7 +1,6 @@
 package com.xianguoji.server.common.websocket;
 
-import com.xianguoji.server.common.security.JwtUtil;
-import io.jsonwebtoken.Claims;
+import com.xianguoji.server.common.security.StaffSessions;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -11,7 +10,6 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
-import java.net.URI;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
@@ -19,9 +17,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class AdminWebSocketHandler extends TextWebSocketHandler {
 
-    private final JwtUtil jwtUtil;
+    private final StaffSessions staffSessions;
 
-    private static final ConcurrentHashMap<String, WebSocketSession> ADMIN_SESSIONS = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, WebSocketSession> ADMIN_SESSIONS = new ConcurrentHashMap<>();
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
@@ -31,6 +29,8 @@ public class AdminWebSocketHandler extends TextWebSocketHandler {
             log.warn("WebSocket连接拒绝: 非staff角色");
             return;
         }
+        session.setTextMessageSizeLimit(4096);
+        session.setBinaryMessageSizeLimit(4096);
         ADMIN_SESSIONS.put(session.getId(), session);
         log.info("商家端WebSocket连接: sessionId={}, staffRole={}", session.getId(), session.getAttributes().get("staffRole"));
     }
@@ -57,8 +57,15 @@ public class AdminWebSocketHandler extends TextWebSocketHandler {
         for (WebSocketSession s : ADMIN_SESSIONS.values()) {
             if (s.isOpen()) {
                 try {
-                    s.sendMessage(msg);
-                } catch (IOException e) {
+                    var attrs = s.getAttributes();
+                    if ((long)attrs.get("expiresAt") <= System.currentTimeMillis()
+                            || !staffSessions.active((Long)attrs.get("sid"), (String)attrs.get("device"),
+                                (String)attrs.get("staffRole"))) {
+                        s.close(CloseStatus.POLICY_VIOLATION);
+                        continue;
+                    }
+                    synchronized(s) { s.sendMessage(msg); }
+                } catch (IOException | RuntimeException e) {
                     log.error("WebSocket发送失败: sessionId={}", s.getId(), e);
                 }
             }

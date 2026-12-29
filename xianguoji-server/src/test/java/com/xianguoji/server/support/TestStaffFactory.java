@@ -17,9 +17,11 @@ public class TestStaffFactory {
 
     private final StaffMapper staffMapper;
     private final JwtUtil jwtUtil;
+    private final com.xianguoji.server.common.security.StaffSessions sessions;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public TestStaffFactory(StaffMapper staffMapper, JwtUtil jwtUtil) {
+    public TestStaffFactory(StaffMapper staffMapper, JwtUtil jwtUtil, com.xianguoji.server.common.security.StaffSessions sessions) {
+        this.sessions = sessions;
         this.staffMapper = staffMapper;
         this.jwtUtil = jwtUtil;
     }
@@ -45,7 +47,9 @@ public class TestStaffFactory {
      * Generate a JWT token for a staff ID.
      */
     public String generateStaffToken(Long staffId, String role) {
-        return jwtUtil.issueAdminAccessToken(staffId, role, "");
+        var staff = staffMapper.selectById(staffId);
+        String device = sessions.open(staffId, jwtUtil.getAdminRefreshTtlHours(), staff.getPasswordHash(), role);
+        return jwtUtil.issueAdminAccessToken(staffId, role, "", device);
     }
 
     /**

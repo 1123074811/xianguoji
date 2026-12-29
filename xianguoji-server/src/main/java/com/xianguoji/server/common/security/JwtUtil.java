@@ -75,6 +75,23 @@ public class JwtUtil {
 
     // ---- Access Token 签发 ----
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.xianguoji.server.module.buyer.BuyerSessions sessions;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private StaffSessions staffSessions;
+
+    public String issueUserAccessToken(Long uid, String fingerprint,String device) {
+        return issueAccessToken(String.valueOf(uid),
+                Map.of("uid",uid,"role","user","type","access","fp",fingerprint==null?"":fingerprint,"device",device),
+                userAccessTtlMinutes);
+    }
+
+    public String issueUserRefreshToken(Long uid,String device) {
+        return issueRefreshToken(String.valueOf(uid),
+                Map.of("uid",uid,"role","user","type","refresh","device",device),userRefreshTtlHours);
+    }
+
     public String issueUserAccessToken(Long uid, String fingerprint) {
         return issueAccessToken(String.valueOf(uid),
                 Map.of("uid", uid, "role", "user", "type", "access", "fp", fingerprint != null ? fingerprint : ""),
@@ -82,8 +99,12 @@ public class JwtUtil {
     }
 
     public String issueAdminAccessToken(Long sid, String staffRole, String fingerprint) {
+        return issueAdminAccessToken(sid, staffRole, fingerprint, UUID.randomUUID().toString());
+    }
+
+    public String issueAdminAccessToken(Long sid, String staffRole, String fingerprint, String device) {
         return issueAccessToken(String.valueOf(sid),
-                Map.of("sid", sid, "role", "staff", "staffRole", staffRole, "type", "access", "fp", fingerprint != null ? fingerprint : ""),
+                Map.of("device", device, "sid", sid, "role", "staff", "staffRole", staffRole, "type", "access", "fp", fingerprint != null ? fingerprint : ""),
                 adminAccessTtlMinutes);
     }
 
@@ -96,8 +117,12 @@ public class JwtUtil {
     }
 
     public String issueAdminRefreshToken(Long sid, String staffRole) {
+        return issueAdminRefreshToken(sid, staffRole, UUID.randomUUID().toString());
+    }
+
+    public String issueAdminRefreshToken(Long sid, String staffRole, String device) {
         return issueRefreshToken(String.valueOf(sid),
-                Map.of("sid", sid, "role", "staff", "staffRole", staffRole, "type", "refresh"),
+                Map.of("device", device, "sid", sid, "role", "staff", "staffRole", staffRole, "type", "refresh"),
                 adminRefreshTtlHours);
     }
 
@@ -148,11 +173,20 @@ public class JwtUtil {
     public Claims parse(String token) {
         try {
             String kid = extractKid(token);
-            return Jwts.parser()
+            Claims parsed=Jwts.parser()
                     .verifyWith(key(kid))
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
+            if (sessions!=null && "user".equals(parsed.get("role"))) {
+                sessions.require(parsed.get("uid",Long.class),parsed.get("device",String.class));
+            }
+            if (staffSessions != null && "staff".equals(parsed.get("role"))
+                    && !staffSessions.active(parsed.get("sid", Long.class), parsed.get("device", String.class),
+                    parsed.get("staffRole", String.class))) {
+                throw new BizException(ResultCode.TOKEN_INVALID);
+            }
+            return parsed;
         } catch (ExpiredJwtException e) {
             throw new BizException(ResultCode.TOKEN_EXPIRED);
         } catch (Exception e) {

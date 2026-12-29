@@ -41,6 +41,10 @@ public class HotspotRateLimitFilter extends OncePerRequestFilter {
             new Rule("/api/pub/file/upload-avatar", 10, 10),
             new Rule("/api/pub/auth", 10, 30),
             new Rule("/api/u/auth", 10, 30),
+            new Rule("/api/u/file/", 10, 15),
+            new Rule("/api/admin/file/", 10, 30),
+            new Rule("/api/u/address", 10, 60),
+            new Rule("/api/u/group-buy", 10, 60),
             new Rule("/api/u/order", 10, 60),
             new Rule("/api/u/cart", 10, 80),
             // 管理端仪表盘并发拉取多接口，阈值需放宽到 ~20 RPS

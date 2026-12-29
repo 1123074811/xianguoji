@@ -5,7 +5,6 @@ import com.xianguoji.server.common.result.ResultCode;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -22,9 +21,6 @@ import org.springframework.web.servlet.NoHandlerFoundException;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    @Value("${spring.profiles.active:dev}")
-    private String activeProfile;
-
     @ExceptionHandler(BizException.class)
     public ResponseEntity<R<Void>> handleBizException(BizException e, HttpServletRequest request) {
         String traceId = MDC.get("traceId");
@@ -40,7 +36,7 @@ public class GlobalExceptionHandler {
     public R<Void> handleValidException(MethodArgumentNotValidException e) {
         String msg = e.getBindingResult().getFieldErrors().stream()
                 .findFirst()
-                .map(fe -> fe.getField() + ": " + fe.getDefaultMessage())
+                .map(fe -> fe.getDefaultMessage())
                 .orElse("参数错误");
         return R.fail(ResultCode.PARAM_ERROR.getCode(), msg);
     }
@@ -50,7 +46,7 @@ public class GlobalExceptionHandler {
     public R<Void> handleBindException(BindException e) {
         String msg = e.getBindingResult().getFieldErrors().stream()
                 .findFirst()
-                .map(fe -> fe.getField() + ": " + fe.getDefaultMessage())
+                .map(fe -> fe.getDefaultMessage())
                 .orElse("参数错误");
         return R.fail(ResultCode.PARAM_ERROR.getCode(), msg);
     }
@@ -79,17 +75,33 @@ public class GlobalExceptionHandler {
         return R.fail(ResultCode.PARAM_ERROR.getCode(), "不支持的Content-Type");
     }
 
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            jakarta.validation.ConstraintViolationException.class, org.springframework.dao.DataIntegrityViolationException.class,
+            NumberFormatException.class})
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public R<Void> invalidParameter(Exception ex) {
+        log.warn("参数或数据约束错误 traceId={} type={}", MDC.get("traceId"), ex.getClass().getSimpleName());
+        return R.fail(ResultCode.PARAM_ERROR.getCode(),"请检查输入格式、字段长度及重复记录");
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.PAYLOAD_TOO_LARGE)
+    public R<Void> uploadLimit() {
+        return R.fail(ResultCode.PARAM_ERROR.getCode(),"上传文件超出限制");
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    @ResponseStatus(HttpStatus.METHOD_NOT_ALLOWED)
+    public R<Void> unsupportedMethod() {
+        return R.fail(ResultCode.PARAM_ERROR.getCode(),"不支持该请求方法");
+    }
+
     @ExceptionHandler(Exception.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public R<Void> handleException(Exception e, HttpServletRequest request) {
         String traceId = MDC.get("traceId");
-        log.error("[UNHANDLED] traceId={} method={} uri={} type={} msg={}",
-                traceId, request.getMethod(), request.getRequestURI(),
-                e.getClass().getName(), e.getMessage(), e);
-        // P2-1: 生产环境不暴露异常详情
-        if ("prod".equals(activeProfile)) {
-            return R.fail(ResultCode.INTERNAL_ERROR.getCode(), "服务器内部错误, traceId=" + traceId);
-        }
-        return R.fail(ResultCode.INTERNAL_ERROR.getCode(), e.getMessage() + ", traceId=" + traceId);
+        log.error("[UNHANDLED] traceId={} method={} type={} location={}", traceId, request.getMethod(),
+                e.getClass().getName(), e.getStackTrace().length==0?"unknown":e.getStackTrace()[0]);
+        return R.fail(ResultCode.INTERNAL_ERROR.getCode(), "服务器内部错误, traceId=" + traceId);
     }
 }

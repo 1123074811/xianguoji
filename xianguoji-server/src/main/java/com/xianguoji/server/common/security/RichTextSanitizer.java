@@ -10,7 +10,9 @@ import org.jsoup.safety.Safelist;
 public final class RichTextSanitizer {
 
     private static final Safelist SAFELIST = Safelist.relaxed()
-            .addAttributes(":all", "style", "class")
+            .addTags("hr","s","strike","u")
+            .removeAttributes("a","target")
+            .preserveRelativeLinks(true)
             .removeProtocols("a", "href", "ftp", "file")
             .removeProtocols("img", "src", "ftp", "file");
 
@@ -23,7 +25,7 @@ public final class RichTextSanitizer {
         if (html == null || html.isBlank()) {
             return html;
         }
-        return Jsoup.clean(html, "", SAFELIST,
+        return Jsoup.clean(org.jsoup.parser.Parser.unescapeEntities(html, false), "https://localhost/", SAFELIST,
                 new org.jsoup.nodes.Document.OutputSettings().prettyPrint(false));
     }
 }
