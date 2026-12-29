@@ -61,6 +61,11 @@ try {
             Invoke-CheckedCommand docker @('build','-f','docker/frontend.Dockerfile','--build-arg',"FRONTEND=$name-front",'-t',"xianguoji-${name}:local",'.')
         }
     }
+    Invoke-CheckedCommand docker @('compose','up','-d','--no-build','--wait','--wait-timeout','180','mysql')
+    # Existing volumes skip init.sql. Only create missing tables.
+    Get-Content -LiteralPath @('database/migrations/V20261228__buyer.sql','database/migrations/V20261229__closure.sql','database/migrations/V20261230__staff_session.sql') -Raw -Encoding UTF8 |
+        docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot xianguoji'
+    if ($LASTEXITCODE -ne 0) { throw 'Buyer schema migration failed' }
     Invoke-CheckedCommand docker @('compose','up','-d','--no-build','--wait','--wait-timeout','180')
     Invoke-CheckedCommand docker @('compose','ps')
     Write-Host 'User http://127.0.0.1:5173/  Merchant http://127.0.0.1:5174/login  API http://127.0.0.1:18080/actuator/health'
