@@ -7,18 +7,18 @@
         <text class="brand-name">鲜果记</text>
       </view>
       <view class="search-box" @tap="goToSearch">
-        <svg-icon name="search" :size="28" color="#BDBDBD" />
-        <text class="search-placeholder">搜索新鲜水果...</text>
+        <svg-icon name="search" :size="34" color="#5f766d" />
+        <text class="search-placeholder">搜索商品</text>
       </view>
-      <svg-icon name="chat" :size="40" color="#2E7D32" @click="goToMessage" />
+      <svg-icon name="line-bell" :size="42" color="#143d30" @click="goToMessage" />
     </view>
 
     <view class="main-content">
       <!-- Left Sidebar -->
-      <scroll-view scroll-y class="sidebar">
-        <view 
-          v-for="cat in categories" 
-          :key="cat.id" 
+      <scroll-view scroll-y :show-scrollbar="false" class="sidebar">
+        <view
+          v-for="cat in categories"
+          :key="cat.id"
           class="sidebar-item"
           :class="{ active: activeCatId === cat.id }"
           @tap="activeCatId = cat.id"
@@ -28,13 +28,13 @@
       </scroll-view>
 
       <!-- Right Content -->
-      <scroll-view scroll-y class="goods-area" @scrolltolower="loadMore">
+      <scroll-view scroll-y :show-scrollbar="false" class="goods-area" @scrolltolower="loadMore">
         <!-- Sub Category Tabs -->
         <view class="sub-tabs-sticky">
-          <scroll-view scroll-x class="sub-tabs-scroll" show-scrollbar="false">
-            <view 
-              v-for="sub in subCategories" 
-              :key="sub.id" 
+          <scroll-view scroll-x class="sub-tabs-scroll" :show-scrollbar="false">
+            <view
+              v-for="sub in subCategories"
+              :key="sub.id"
               class="sub-tab"
               :class="{ active: activeSubId === sub.id }"
               @tap="activeSubId = sub.id"
@@ -46,15 +46,16 @@
 
         <!-- Product Grid -->
         <view class="goods-grid">
-          <goods-card 
-            v-for="item in filteredGoods" 
-            :key="item.id" 
+          <goods-card @quick="quickId = $event"
+            v-for="item in filteredGoods"
+            :key="item.id"
             :goods="item"
           />
         </view>
 
         <view class="load-more">
           <text v-if="loading">加载中...</text>
+          <text v-else-if="failed" @tap="fetchGoods()">加载失败，点击重试</text>
           <text v-else-if="noMore">没有更多了</text>
         </view>
       </scroll-view>
@@ -62,6 +63,7 @@
 
     <!-- Custom Tab Bar -->
     <custom-tab-bar active-path="pages/category/category" />
+    <quick-cart v-if="quickId" :product-id="quickId" @close="quickId = 0" />
   </view>
 </template>
 
@@ -69,6 +71,8 @@
 import { ref, computed, watch } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import GoodsCard from '@/components/goods-card.vue';
+import QuickCart from '@/components/quick-cart.vue';
+const quickId = ref(0);
 import SvgIcon from '@/components/svg-icon.vue';
 import CustomTabBar from '@/components/custom-tab-bar.vue';
 import { catalogApi } from '@/api/modules/catalog';
@@ -80,7 +84,7 @@ onShow(() => {
 
 async function refresh() {
   await fetchCategories();
-  await fetchGoods(true);
+  if(!loading.value)await fetchGoods(true);
 }
 
 const categories = ref<CategoryTreeVO[]>([]);
@@ -111,8 +115,12 @@ async function fetchCategories() {
   }
 }
 
+let generation=0;
+const failed=ref(false);
 async function fetchGoods(reset = false) {
-  if (loading.value) return;
+  if (loading.value && !reset) return;
+  const version=++generation;
+  failed.value=false;
   if (reset) {
     currentPage.value = 1;
     goods.value = [];
@@ -126,6 +134,7 @@ async function fetchGoods(reset = false) {
       size: pageSize,
       categoryId: activeSubId.value || activeCatId.value || undefined,
     });
+    if(version!==generation)return;
     if (reset) {
       goods.value = data.list;
     } else {
@@ -134,9 +143,9 @@ async function fetchGoods(reset = false) {
     if (data.list.length < pageSize) noMore.value = true;
     currentPage.value++;
   } catch (e) {
-    console.error(e);
+    if(version===generation)failed.value=true;
   } finally {
-    loading.value = false;
+    if(version===generation)loading.value = false;
   }
 }
 
@@ -167,20 +176,20 @@ function goToMessage() {
 
 <style lang="scss" scoped>
 .category-container {
-  height: 100vh;
+  height: calc(100vh - var(--window-top, 0px));
   display: flex;
   flex-direction: column;
-  background-color: $color-bg-page;
+  background-color: #f5f7f4;
   box-sizing: border-box;
   padding-bottom: calc(128rpx + env(safe-area-inset-bottom));
 }
 
 .header-sticky {
   background-color: #ffffff;
-  padding: $space-2 $space-3;
+  padding: 14rpx 30rpx;
   display: flex;
   align-items: center;
-  gap: $space-2;
+  gap: 22rpx;
   box-shadow: 0 2rpx 8rpx rgba(0,0,0,0.04);
   z-index: 100;
 
@@ -198,14 +207,14 @@ function goToMessage() {
     .brand-name {
       font-size: $font-base;
       font-weight: bold;
-      color: $color-primary;
+      color: #00634b;
     }
   }
 
   .search-box {
     flex: 1;
-    height: 64rpx;
-    background-color: $color-bg-page;
+    height: 78rpx;
+    background-color: #f5f7f4;
     border-radius: $radius-pill;
     display: flex;
     align-items: center;
@@ -214,18 +223,18 @@ function goToMessage() {
 
     .search-icon {
       font-size: 28rpx;
-      color: $color-text-placeholder;
+      color: #66766f;
     }
 
     .search-placeholder {
-      font-size: $font-xs;
-      color: $color-text-placeholder;
+      font-size: 24rpx;
+      color: #66766f;
     }
   }
 
   .msg-icon {
     font-size: 40rpx;
-    color: $color-primary;
+    color: #00634b;
   }
 }
 
@@ -253,12 +262,12 @@ function goToMessage() {
     }
 
     &.active {
-      background-color: rgba($color-primary, 0.05);
-      border-left: 8rpx solid $color-primary;
-      
+      background-color: rgba(#00634b, 0.05);
+      border-left: 8rpx solid #00634b;
+
       .item-text {
         font-weight: $weight-semibold;
-        color: $color-primary;
+        color: #00634b;
       }
     }
   }
@@ -266,13 +275,13 @@ function goToMessage() {
 
 .goods-area {
   flex: 1;
-  background-color: $color-bg-page;
+  background-color: #f5f7f4;
 
   .sub-tabs-sticky {
     position: sticky;
     top: 0;
     z-index: 10;
-    background-color: rgba($color-bg-page, 0.95);
+    background-color: rgba(#f5f7f4, 0.95);
     backdrop-filter: blur(10rpx);
     padding: $space-2 0;
     border-bottom: 2rpx solid rgba($color-divider, 0.1);
@@ -284,16 +293,16 @@ function goToMessage() {
 
     .sub-tab {
       display: inline-block;
-      padding: 8rpx $space-3;
+      padding: 12rpx 22rpx;
       margin-right: $space-2;
       border-radius: $radius-pill;
       background-color: $color-bg-card;
-      font-size: $font-xs;
+      font-size: 24rpx;
       color: $color-text-secondary;
       transition: all 0.2s;
 
       &.active {
-        background-color: $color-primary;
+        background-color: #00634b;
         color: #ffffff;
       }
     }
@@ -301,7 +310,7 @@ function goToMessage() {
 
   .goods-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0,1fr));
     gap: $space-2;
     padding: $space-2;
   }
@@ -309,8 +318,8 @@ function goToMessage() {
   .load-more {
     padding: $space-4;
     text-align: center;
-    font-size: $font-xs;
-    color: $color-text-placeholder;
+    font-size: 24rpx;
+    color: #66766f;
   }
 }
 </style>

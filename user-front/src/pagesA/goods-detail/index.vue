@@ -30,10 +30,12 @@
     </view>
     <scroll-view v-else scroll-y class="main-scroll">
       <!-- Image Carousel -->
-      <view v-if="displayImages.length" class="carousel">
-        <swiper class="swiper" circular :autoplay="displayImages.length > 1" :interval="3000" @change="slideIndex = $event.detail.current">
+      <view v-if="art && !uniquePhotos" class="fruit-stage" :style="art"><view class="fruit-cut"></view></view>
+      <view v-else-if="displayImages.length" class="carousel">
+        <swiper class="swiper" circular @change="slideIndex = $event.detail.current">
           <swiper-item v-for="(img, index) in displayImages" :key="index">
-            <image :src="img" mode="aspectFill" class="slide-image" />
+            <view v-if="art && index===0" class="fruit-stage" :style="art"><view class="fruit-cut"></view></view>
+            <image v-else :src="img" mode="aspectFill" class="slide-image" />
           </swiper-item>
         </swiper>
         <view class="indicator">{{ slideIndex + 1 }}/{{ displayImages.length }}</view>
@@ -79,20 +81,32 @@
 
       <!-- Specs -->
       <view class="specs-section card-flat" v-if="goods && goods.skuList.length">
-        <text class="section-title">规格选择</text>
+        <text class="section-title">{{ buyType==='group' ? '拼团规格 · 每人一份' : '规格选择' }}</text>
         <view class="specs-list">
           <view 
-            v-for="sku in goods.skuList" 
+            v-for="sku in visibleSkus"
             :key="sku.id" 
             class="spec-item"
-            :class="{ active: activeSkuId === sku.id }"
-            @tap="activeSkuId = sku.id"
+            :class="{ active: activeSku?.id === sku.id }"
+            @tap="selectSpec(sku.id)"
           >
-            {{ sku.specName }}
+            {{ sku.specName }}{{ sku.stock <= 0 ? ' · 售罄' : '' }}
           </view>
         </view>
       </view>
 
+      <view v-if="activeSku && activeSku.stock>0 && buyType==='single'" class="buy-quantity">
+        <text>购买数量</text>
+        <view class="detail-step">
+          <view aria-label="减少数量" :class="{muted:quantity<=1}" @tap="changeQty(-1)">−</view>
+          <text>{{ quantity }}</text>
+          <view aria-label="增加数量" :class="{muted:quantity>=activeSku.stock}" @tap="changeQty(1)">＋</view>
+        </view>
+      </view>
+      <view v-if="activeSku" class="watch-row">
+        <view>库存 {{activeSku.stock}} 份</view>
+        <view class="watch-link" @tap="toggleSubscription">{{watched?'已订阅 · 取消':activeSku.stock?'开启降价提醒':'开启到货提醒'}}　›</view>
+      </view>
       <!-- Discount Bar -->
       <view class="discount-bar" v-if="promotionTip">
         <view class="bar-content">
@@ -176,7 +190,7 @@
         </view>
         <view class="nav-item" @tap="goToCart">
           <svg-icon name="shopping_cart" :size="40" color="#757575" />
-          <text class="text">购物车</text>
+          <text class="text">购物袋</text>
           <view v-if="cartStore.totalCount > 0" class="badge">{{ cartStore.totalCount }}</view>
         </view>
         <view class="nav-item" @tap="toggleFavorite">
@@ -186,9 +200,10 @@
       </view>
       <view class="action-btns">
         <button v-if="buyType === 'group' && canGroupBuy" class="add-cart" @tap="goGroupBuyZone">拼团专区</button>
-        <button v-else class="add-cart" @tap="handleAddToCart">加入购物车</button>
+        <button v-else class="add-cart" :disabled="adding || !activeSku?.stock" @tap="handleAddToCart">{{ activeSku?.stock ? '加入购物袋' : '已售罄' }}</button>
         <button v-if="buyType === 'group' && canGroupBuy" class="buy-now group-buy-now" @tap="handleLaunchGroup">发起拼团</button>
-        <button v-else class="buy-now" @tap="handleBuyNow">立即购买</button>
+        <button v-else-if="activeSku && !activeSku.stock" class="buy-now" @tap="toggleSubscription">{{ watched ? '取消到货提醒' : '到货提醒' }}</button>
+        <button v-else class="buy-now" :disabled="adding || !activeSku" @tap="handleBuyNow">立即购买</button>
       </view>
     </view>
 
@@ -210,7 +225,7 @@
             <view class="cart-empty-icon">
               <svg-icon name="shopping_cart" :size="52" color="#BDBDBD" />
             </view>
-            <text class="cart-empty-title">购物车还是空的</text>
+            <text class="cart-empty-title">购物袋还是空的</text>
             <text class="cart-empty-desc">先挑几件新鲜水果吧</text>
           </view>
           <view v-for="item in cartStore.items" :key="item.id" class="cart-panel-item">
@@ -276,7 +291,7 @@ const reviews = ref<ReviewVO[]>([]);
 const deliverySetting = ref<DeliverySettingVO | null>(null);
 const promotionTip = computed(() => {
   const threshold = Number(deliverySetting.value?.freeAmount);
-  const price = Number(activeSku.value?.price);
+  const price = Number(activeSku.value?.price) * quantity.value;
   return goods.value?.supportDelivery && buyType.value === 'single' && threshold > price
     ? `单买此规格还差 ¥${(threshold - price).toFixed(2)} 免配送费` : '';
 });
@@ -287,22 +302,59 @@ const cartPanelVisible = ref(false);
 const now = ref(Date.now());
 let activityTimer: ReturnType<typeof setInterval> | null = null;
 
+import { initialSku, buyNow } from '@/utils/purchase';
 const activeSkuId = ref(0);
+const quantity = ref(1);
+let requestedQty = 1;
+const adding = ref(false);
+function selectSpec(id:number) {
+  if (buyType.value === 'single' && activeSkuId.value !== id) {
+    activeSkuId.value = id;
+    quantity.value = 1;
+  }
+}
+function changeQty(delta:number) {
+  if (!activeSku.value || adding.value) return;
+  quantity.value = Math.max(1, Math.min(9999, activeSku.value.stock, quantity.value + delta));
+}
 let requestedSku = 0;
 
 const activeSku = computed(() => {
   if (!goods.value) return null;
+  if (buyType.value === 'group' && canGroupBuy.value) {
+    return goods.value.skuList.find(s => s.id === groupActivity.value?.skuId);
+  }
   return goods.value.skuList.find(s => s.id === activeSkuId.value) || goods.value.skuList.find(s => s.isDefault === 1) || goods.value.skuList[0];
 });
 
 const canGroupBuy = computed(() => {
   if (!groupActivity.value || groupActivity.value.status !== 1) return false;
-  if (!groupActivity.value.groupPrice || !groupActivity.value.skuId) return false;
+  if (!groupActivity.value.groupPrice || !goods.value?.skuList.some(s => s.id === groupActivity.value?.skuId && s.stock > 0)) return false;
   if (!groupActivity.value.endTime) return true;
   const end = new Date(groupActivity.value.endTime.replace(' ', 'T')).getTime();
   return Number.isNaN(end) || end > now.value;
 });
 
+const visibleSkus = computed(() => buyType.value === 'group' && canGroupBuy.value
+  ? goods.value?.skuList.filter(s => s.id === groupActivity.value?.skuId)
+  : goods.value?.skuList);
+
+import {startGroup} from '@/utils/group-buy';
+import {orchardImage} from '@/utils/orchard';
+import {alerts,subscribe,type Subscription} from '@/api/modules/buyer';
+const art=computed(()=>orchardImage(goods.value?.mainImage));
+const uniquePhotos=computed(()=>goods.value?.carouselImages.some(img=>img&&img!==goods.value?.mainImage));
+const shopper=useUserStore();
+const subscriptions=ref<Subscription[]>([]);
+const watched=computed(()=>subscriptions.value.some(x=>x.skuId===activeSku.value?.id));
+const saving=ref(false);
+async function toggleSubscription(){
+ if(!shopper.isLogin)return uni.navigateTo({url:'/pages/login/login'});
+ if(!activeSku.value||saving.value)return;
+ saving.value=true;
+ try{await subscribe(activeSku.value.id,!watched.value);subscriptions.value=await alerts();uni.showToast({title:watched.value?'已订阅站内提醒':'已取消',icon:'none'})}
+ catch{}finally{saving.value=false}
+}
 const displayImages = computed(() => {
   if (!goods.value) return [];
   const images = goods.value.carouselImages.filter(Boolean);
@@ -336,11 +388,14 @@ async function loadDetail() {
     }
     goods.value = detail;
     void recordFootprint();
+    if(shopper.isLogin)alerts().then(data=>subscriptions.value=data).catch(()=>{});
     isFavorite.value = detail.isFavorite;
     // 设置默认SKU
-    const defaultSku = detail.skuList.find(s => s.isDefault === 1) || detail.skuList[0];
-    if (detail.skuList?.some(item => item.id === requestedSku)) activeSkuId.value = requestedSku;
-    else if (defaultSku) activeSkuId.value = defaultSku.id;
+    const defaultSku = initialSku(detail.skuList, requestedSku) || detail.skuList[0];
+    if (defaultSku) {
+      activeSkuId.value = defaultSku.id;
+      quantity.value = Math.max(1, Math.min(defaultSku.stock, requestedQty, 9999));
+    }
 
     // 并行加载评价、配送设置、拼团活动
     const [reviewList, ds, gb] = await Promise.all([
@@ -362,6 +417,8 @@ async function loadDetail() {
 
 onLoad((options) => {
   requestedSku = Number(options?.skuId || 0);
+  const count = Number(options?.quantity);
+  requestedQty = Number.isSafeInteger(count) ? count : 1;
   const id = Number(options?.id || options?.productId);
   if (!Number.isSafeInteger(id) || id <= 0) {
     loadError.value = '商品链接无效';
@@ -418,7 +475,7 @@ async function goToCart() {
   try {
     await cartStore.refreshList();
   } catch (e) {
-    console.warn('加载购物车失败', e);
+    console.warn('加载购物袋失败', e);
   }
   cartPanelVisible.value = true;
 }
@@ -453,7 +510,7 @@ async function increaseCartItem(item: any) {
 
 function clearCartPanel() {
   uni.showModal({
-    title: '清空购物车',
+    title: '清空购物袋',
     content: '确定清空已选商品吗？',
     confirmColor: '#2E7D32',
     success: async (res) => {
@@ -463,14 +520,20 @@ function clearCartPanel() {
 }
 
 async function handleAddToCart() {
+  if (adding.value) return;
+  if(!shopper.isLogin)return uni.navigateTo({url:'/pages/login/login?resume=cart'});
+  if(activeSku.value && !activeSku.value.stock)return uni.showToast({title:'该规格已售罄，可开启到货提醒',icon:'none'});
   if (!activeSku.value) {
     return uni.showToast({ title: '请选择规格', icon: 'none' });
   }
   try {
-    await cartStore.addToCart(activeSku.value.id, 1);
-    uni.showToast({ title: '已加入购物车', icon: 'success' });
+    adding.value = true;
+    await cartStore.addToCart(activeSku.value.id, quantity.value);
+    uni.showToast({ title: '已加入购物袋', icon: 'success' });
   } catch (e) {
     console.warn('加车失败', e);
+  } finally {
+    adding.value = false;
   }
 }
 
@@ -495,16 +558,8 @@ async function toggleFavorite() {
   }
 }
 
-async function handleBuyNow() {
-  if (!activeSku.value) {
-    return uni.showToast({ title: '请选择规格', icon: 'none' });
-  }
-  try {
-    await cartStore.addToCart(activeSku.value.id, 1);
-    uni.navigateTo({ url: '/pagesB/checkout/index' });
-  } catch (e) {
-    console.warn('立即购买失败', e);
-  }
+function handleBuyNow() {
+  if (!adding.value && activeSku.value?.stock) buyNow(activeSku.value.id, quantity.value, shopper.isLogin);
 }
 
 function goGroupBuyZone() {
@@ -515,10 +570,7 @@ async function handleLaunchGroup() {
   if (!canGroupBuy.value || !groupActivity.value) {
     return uni.showToast({ title: '当前商品暂无拼团', icon: 'none' });
   }
-  // 跳转到结算页携带 groupBuyActivityId，由结算页发起 launchGroupBuy
-  uni.navigateTo({
-    url: `/pagesB/checkout/index?groupBuyActivityId=${groupActivity.value.id}`,
-  });
+  startGroup(groupActivity.value.id, shopper.isLogin);
 }
 
 function copyShareLink() {
@@ -1380,4 +1432,14 @@ onShareAppMessage(() => {
     }
   }
 }
+.fruit-stage{display:flex;height:550rpx;align-items:center;justify-content:center;background-image:radial-gradient(#ffffff88,transparent 70%)}
+.fruit-cut{width:475rpx;height:475rpx;background:url('/static/orchard/fruit.webp') 0 0 /300% 200%;background-position:inherit;filter:drop-shadow(0 15rpx 12rpx #63260422)}
+.fruit-stage+.price-section{position:relative;border-radius:44rpx 44rpx 0 0;margin-top:-32rpx}.watch-row{background:white;padding:25rpx 34rpx;display:flex;justify-content:space-between;font-size:25rpx;color:#587064}.watch-link{color:#00654b;font-weight:600}
+.detail-container .action-btns .buy-now{background:#00654b}
+.buy-quantity,.detail-step {display:flex;align-items:center;font-size:28rpx;font-weight:600}
+.buy-quantity {padding:12rpx 32rpx;background:white;justify-content:space-between}
+.detail-step {background:#f4f7f4;border-radius:45rpx;text-align:center}
+.detail-step view {width:78rpx;line-height:74rpx;font-size:36rpx}
+.detail-step text {min-width:48rpx}
+.detail-step .muted {color:#a6b2ac}
 </style>

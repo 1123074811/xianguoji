@@ -1,12 +1,5 @@
 <template>
   <view class="result-container">
-    <!-- Top Nav -->
-    <view class="header-nav">
-      <svg-icon name="category" :size="40" color="#2E7D32" />
-      <text class="title">鲜果记</text>
-      <svg-icon name="chat" :size="40" color="#2E7D32" />
-    </view>
-
     <scroll-view scroll-y class="main-scroll">
       <!-- Status Card -->
       <view class="status-card card" :class="status">
@@ -36,7 +29,7 @@
           <text class="desc">为您推荐更多时令好果</text>
         </view>
         <view class="goods-grid">
-          <goods-card 
+          <goods-card @quick="quickId = $event"
             v-for="item in recommendations" 
             :key="item.id" 
             :goods="item"
@@ -44,6 +37,7 @@
         </view>
       </view>
     </scroll-view>
+    <quick-cart v-if="quickId" :product-id="quickId" @close="quickId = 0" />
   </view>
 </template>
 
@@ -51,6 +45,8 @@
 import { ref, onMounted } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import GoodsCard from '@/components/goods-card.vue';
+import QuickCart from '@/components/quick-cart.vue';
+const quickId = ref(0);
 import SvgIcon from '@/components/svg-icon.vue';
 import { catalogApi } from '@/api/modules/catalog';
 import { orderApi } from '@/api/modules/order';
@@ -107,31 +103,10 @@ function goToOrderDetail() {
 
 <style lang="scss" scoped>
 .result-container {
-  height: 100vh;
+  height: calc(100vh - var(--window-top, 0px));
   display: flex;
   flex-direction: column;
   background-color: $color-bg-page;
-}
-
-.header-nav {
-  background-color: #ffffff;
-  padding: $space-2 $space-4;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  z-index: 100;
-  border-bottom: 2rpx solid rgba($color-divider, 0.5);
-
-  .iconfont {
-    font-size: 40rpx;
-    color: $color-primary;
-  }
-
-  .title {
-    font-size: $font-lg;
-    font-weight: bold;
-    color: $color-primary;
-  }
 }
 
 .main-scroll {

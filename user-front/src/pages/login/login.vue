@@ -15,7 +15,7 @@
         <view class="phone-prefix">+86</view>
         <input 
           class="login-input" 
-          type="tel" 
+          type="tel" maxlength="11"
           placeholder="请输入手机号" 
           placeholder-class="placeholder"
           v-model="phone"
@@ -24,7 +24,7 @@
 
       <view class="code-group">
         <input 
-          class="login-input code-input" 
+          class="login-input code-input" maxlength="8"
           type="number" 
           placeholder="验证码" 
           placeholder-class="placeholder"
@@ -72,8 +72,8 @@
         />
         <view class="agreement-text">
           登录即代表您已阅读并同意 
-          <text class="link">《用户服务协议》</text> 与 
-          <text class="link">《隐私权政策》</text>，授权鲜果记使用您的账号信息。
+          <text class="link" @tap.stop="openBuyer('terms')">《用户服务协议》</text> 与
+          <text class="link" @tap.stop="openBuyer('privacy')">《隐私权政策》</text>，授权鲜果记使用您的账号信息。
         </view>
       </view>
     </view>
@@ -120,6 +120,7 @@
 </template>
 
 <script setup lang="ts">
+import {openBuyer} from '@/api/modules/buyer';
 import { ref } from 'vue';
 import { useUserStore } from '@/stores/user';
 import { useCartStore } from '@/stores/cart';
@@ -147,6 +148,29 @@ const wxLoginLoading = ref(false);
 const quickLoading = ref(false);
 let cachedJsCode = ''; // 缓存静默登录用的 jsCode，弹窗确认时复用
 
+import {onLoad} from '@dcloudio/uni-app';
+import {openGroupOrders} from '@/utils/group-buy';
+import { directPath } from '@/utils/purchase';
+let join=0, launch=0, resume='', directSku=0, directQty=0;
+onLoad(o=>{
+  directSku=Number(o?.skuId);
+  directQty=Number(o?.quantity);
+  join=Number(o?.join);
+  launch=Number(o?.launch);
+  resume=String(o?.resume || '');
+});
+function resumeShopping(){
+  if(Number.isSafeInteger(join) && join>0) uni.redirectTo({url:'/pagesB/checkout/index?groupBuyInstanceId='+join});
+  else if(Number.isSafeInteger(launch) && launch>0) uni.redirectTo({url:'/pagesB/checkout/index?groupBuyActivityId='+launch});
+  else if(resume==='buy' && Number.isSafeInteger(directSku) && directSku>0 && Number.isInteger(directQty) && directQty>0 && directQty<=9999)
+    uni.redirectTo({url:directPath(directSku,directQty)});
+  else if(resume==='groups') openGroupOrders();
+  else if(resume==='cart' && getCurrentPages().length>1) {
+    useCartStore().refreshList().catch(() => {});
+    uni.navigateBack();
+  }
+  else uni.switchTab({url:'/pages/index/index'});
+}
 const userStore = useUserStore();
 
 async function getCode() {
@@ -186,7 +210,7 @@ async function handleLogin() {
     await userStore.smsLogin(phone.value, code.value);
     // 登录成功后预加载购物车角标
     await useCartStore().refreshCount();
-    uni.switchTab({ url: '/pages/index/index' });
+    resumeShopping();
   } catch (e) {
     console.warn('登录失败', e);
   } finally {
@@ -209,7 +233,7 @@ async function handleDemoLogin() {
     await useCartStore().refreshCount();
     uni.hideLoading();
     uni.showToast({ title: '登录成功', icon: 'success' });
-    setTimeout(() => uni.switchTab({ url: '/pages/index/index' }), 400);
+    setTimeout(() => resumeShopping(), 400);
   } catch (e) {
     uni.hideLoading();
     console.warn('演示登录失败', e);
@@ -238,7 +262,7 @@ async function handleWechatTap() {
       // 已注册用户：直接登录
       await useCartStore().refreshCount();
       uni.showToast({ title: '登录成功', icon: 'success' });
-      setTimeout(() => uni.switchTab({ url: '/pages/index/index' }), 400);
+      setTimeout(() => resumeShopping(), 400);
     } catch (err: any) {
       // 4101 = WX_PROFILE_REQUIRED：新用户需要补全资料
       if (err?.code === 4101) {
@@ -320,7 +344,7 @@ async function handleWechatConfirm() {
     await useCartStore().refreshCount();
     showWechatModal.value = false;
     uni.showToast({ title: '登录成功', icon: 'success' });
-    setTimeout(() => uni.switchTab({ url: '/pages/index/index' }), 600);
+    setTimeout(() => resumeShopping(), 600);
   } catch (e) {
     console.warn('微信登录失败', e);
     uni.showToast({ title: '登录失败，请重试', icon: 'none' });

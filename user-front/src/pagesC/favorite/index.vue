@@ -8,7 +8,7 @@
     <scroll-view scroll-y class="goods-list" v-if="favoriteGoods.length > 0">
       <view class="goods-grid">
         <view class="goods-item-wrapper" v-for="goods in favoriteGoods" :key="goods.id">
-          <goods-card :goods="goods" />
+          <goods-card @quick="quickId = $event" :goods="goods" />
           <view v-if="isManageMode" class="remove-mask" @tap="removeFavorite(Number(goods.id))">
             <view class="remove-btn">
               <svg-icon name="close" :size="32" color="#FFFFFF" />
@@ -26,12 +26,15 @@
     >
       <wd-button size="small" @click="goShopping">去逛逛</wd-button>
     </wd-status-tip>
+    <quick-cart v-if="quickId" :product-id="quickId" @close="quickId = 0" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import GoodsCard from '@/components/goods-card.vue';
+import QuickCart from '@/components/quick-cart.vue';
+const quickId = ref(0);
 import SvgIcon from '@/components/svg-icon.vue';
 import { userApi } from '@/api/modules/user';
 import type { ProductVO } from '@/api/types/catalog';

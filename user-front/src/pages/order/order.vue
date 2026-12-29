@@ -13,7 +13,7 @@
 
     <!-- Tabs -->
     <view class="tabs-sticky">
-      <scroll-view scroll-x class="tabs-scroll" show-scrollbar="false">
+      <view class="tabs-grid">
         <view 
           v-for="tab in tabs" 
           :key="tab.id" 
@@ -24,12 +24,12 @@
           {{ tab.name }}
           <view class="line" v-if="activeTabId === tab.id"></view>
         </view>
-      </scroll-view>
+      </view>
     </view>
 
-    <scroll-view scroll-y class="main-scroll" show-scrollbar="false" @scrolltolower="loadMore">
+    <scroll-view scroll-y class="main-scroll" :show-scrollbar="false" @scrolltolower="loadMore">
       <view class="order-list">
-        <view v-for="order in filteredOrders" :key="order.orderNo" class="order-card card" @tap="goToDetail(order)">
+        <view v-for="order in orders" :key="order.orderNo" class="order-card card" @tap="goToDetail(order)">
           <view class="card-header">
             <text class="order-no">订单号: {{ order.orderNo }}</text>
             <text class="status">{{ statusText(order) }}</text>
@@ -66,7 +66,7 @@
 
           <view class="card-footer">
             <view class="total-info">
-              <text class="count">共 {{ order.items.length }} 件商品 实付</text>
+              <text class="count">共 {{ quantity(order) }} 件商品 {{order.payStatus===0?(order.status===6?'订单金额':'应付'):'实付'}}</text>
               <text class="price">¥{{ order.payAmount }}</text>
             </view>
             <view class="actions" @tap.stop>
@@ -86,6 +86,14 @@
 
       <view class="load-more">
         <text v-if="loading">加载中...</text>
+        <text v-else-if="failed" @tap="fetchOrders()">加载失败，点击重试</text>
+        <view v-else-if="noMore && !orders.length" class="order-empty">
+          <template v-if="activeTabId === 'groupbuy' || activeTabId === 'grouping'">
+            <view>{{ activeTabId === 'grouping' ? '暂时没有进行中的拼团' : '还没有拼团订单' }}</view>
+            <view class="browse-groups" @tap="browseGroups">去拼团专区</view>
+          </template>
+          <text v-else>暂无相关订单</text>
+        </view>
         <text v-else-if="noMore">没有更多了</text>
       </view>
     </scroll-view>
@@ -108,7 +116,7 @@ const STATUS_MAP: Record<number, string> = {
   0: '待付款', 1: '待接单', 2: '备货中', 3: '配送中', 4: '待自提', 5: '已完成', 6: '已取消', 7: '退款中', 8: '已退款',
 };
 function statusText(order: OrderVO) {
-  if (order.groupBuyInstanceId && order.status === 0) return '正在拼团';
+  if (isGrouping(order)) return order.payStatus===1 ? '已支付 · 拼团中' : '待付款 · 拼团中';
   return STATUS_MAP[order.status] || '未知';
 }
 
@@ -118,7 +126,7 @@ onShow(async () => {
     activeTabId.value = storedTab;
     uni.removeStorageSync('orderActiveTab');
   }
-  await fetchOrders(true);
+  if(!loading.value) await fetchOrders(true);
 });
 
 // 接受来自 profile 的 tab 切换事件
@@ -140,12 +148,14 @@ const tabs = [
   { id: 'toship', name: '待发货/提' },
   { id: 'toreceive', name: '待收货' },
   { id: 'completed', name: '已完成' },
-  { id: 'groupbuy', name: '拼团中' },
+  { id: 'grouping', name: '拼团中' },
+  { id: 'groupbuy', name: '我的拼团' },
   { id: 'aftersale', name: '退款/售后' }
 ];
 
 const tabMap: Record<string, string | undefined> = {
   all: undefined,
+  groupbuy:'groupbuy', grouping:'grouping',
   unpaid: 'pending',
   toship: 'processing',
   toreceive: 'delivering',
@@ -153,6 +163,9 @@ const tabMap: Record<string, string | undefined> = {
   aftersale: 'aftersale',
 };
 
+function browseGroups() {
+  uni.navigateTo({url:'/pagesC/group-buy/index'});
+}
 const activeTabId = ref('all');
 const orders = ref<OrderVO[]>([]);
 const now = ref(Date.now());
@@ -162,15 +175,9 @@ const noMore = ref(false);
 const currentPage = ref(1);
 const pageSize = 10;
 
-const filteredOrders = computed(() => {
-  if (activeTabId.value === 'groupbuy') {
-    return orders.value.filter(order => !!order.groupBuyInstanceId && order.status === 0);
-  }
-  return orders.value;
-});
-
+function quantity(order:OrderVO){return order.items.reduce((sum,x)=>sum+x.quantity,0)}
 function isGrouping(order: OrderVO) {
-  return !!order.groupBuyInstanceId && order.groupBuyInstance?.status === 1 && order.status === 0;
+  return !!order.groupBuyInstanceId && order.groupBuyInstance?.status === 1 && [0,1].includes(order.status);
 }
 
 function groupEmptySlots(order: OrderVO) {
@@ -191,8 +198,12 @@ function groupCountdown(order: OrderVO) {
   return `${m}分${s}秒`;
 }
 
+let generation=0;
+const failed=ref(false);
 async function fetchOrders(reset = false) {
-  if (loading.value) return;
+  if (loading.value && !reset) return;
+  const version=++generation;
+  failed.value=false;
   if (reset) {
     currentPage.value = 1;
     orders.value = [];
@@ -207,6 +218,7 @@ async function fetchOrders(reset = false) {
       size: pageSize,
       tab,
     });
+    if(version!==generation)return;
     if (reset) {
       orders.value = data.list;
     } else {
@@ -215,9 +227,9 @@ async function fetchOrders(reset = false) {
     if (data.list.length < pageSize) noMore.value = true;
     currentPage.value++;
   } catch (e) {
-    console.error(e);
+    if(version===generation)failed.value=true;
   } finally {
-    loading.value = false;
+    if(version===generation)loading.value = false;
   }
 }
 
@@ -242,7 +254,8 @@ function goToDetail(order: OrderVO) {
 function getOrderButtons(order: OrderVO) {
   const btns: { text: string; primary: boolean }[] = [];
   if (isGrouping(order)) {
-    btns.push({ text: '查看拼团', primary: true });
+    btns.push({ text: '查看拼团', primary: order.status!==0 });
+    if(order.status===0)btns.push({text:'取消订单',primary:false},{text:'立即支付',primary:true});
     return btns;
   }
   switch (order.status) {
@@ -340,11 +353,14 @@ async function handleAction(order: OrderVO, btn: any) {
 
 .header-nav-sticky {
   background-color: #ffffff;
-  padding: $space-2 $space-4;
+  padding: calc(22rpx + var(--status-bar-height,0px)) 32rpx 10rpx;
   display: flex;
   justify-content: space-between;
   align-items: center;
   z-index: 100;
+  /* #ifdef MP-WEIXIN */
+  padding-right: 210rpx;
+  /* #endif */
 
   .left {
     display: flex;
@@ -364,15 +380,16 @@ async function handleAction(order: OrderVO, btn: any) {
   border-bottom: 2rpx solid rgba($color-divider, 0.5);
   z-index: 99;
 
-  .tabs-scroll {
-    white-space: nowrap;
-    padding: 0 $space-2;
+  .tabs-grid {
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    padding:0 16rpx 10rpx;
   }
 
   .tab-item {
-    display: inline-block;
-    padding: $space-3 $space-4;
-    font-size: $font-base;
+    text-align:center;
+    line-height:78rpx;
+    font-size:26rpx;
     color: $color-text-secondary;
     position: relative;
     transition: all 0.2s;
@@ -409,7 +426,6 @@ async function handleAction(order: OrderVO, btn: any) {
 
 /* Hide horizontal scrollbar on H5 for inner scroll-views */
 :deep(.goods-imgs ::-webkit-scrollbar),
-:deep(.tabs-scroll ::-webkit-scrollbar),
 :deep(.main-scroll ::-webkit-scrollbar) {
   display: none;
   width: 0;
@@ -596,6 +612,8 @@ async function handleAction(order: OrderVO, btn: any) {
   font-size: $font-xs;
   color: $color-text-placeholder;
 }
+.order-empty {padding:130rpx 0 0;color:#64776e;font-size:27rpx;text-align:center}
+.browse-groups {display:inline-block;background:#00654b;color:#fff;padding:0 44rpx;line-height:80rpx;border-radius:44rpx;margin-top:34rpx}
 </style>
 
 

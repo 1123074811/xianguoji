@@ -5,11 +5,13 @@ import type {
 } from '@/api/types/order';
 
 export const orderApi = {
+  fulfillment:(no:string,text:string)=>request<void>({url:'/api/u/order/'+no+'/fulfillment',method:'POST',data:{text}}),
   preview: (data: {
     addressId?: number;
     pickupPointId?: number;
     deliveryType: number;
     deliveryTime?: string;
+    directBuy?: {skuId:number; quantity:number};
     cartItemIds?: number[];
     userCouponId?: number;
     userRemark?: string;

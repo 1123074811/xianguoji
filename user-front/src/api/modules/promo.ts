@@ -3,6 +3,7 @@ import type { PageVO } from '@/api/types/common';
 import type { CouponVO, UserCouponVO, GroupBuyActivityVO, GroupBuyInstanceVO } from '@/api/types/promo';
 
 export interface GroupBuyOrderDto {
+  expectedAmount?: string|number;
   addressId?: number;
   pickupPointId?: number;
   deliveryType?: number;
@@ -39,9 +40,12 @@ export const promoApi = {
   groupBuyInstanceDetail: (instanceId: number) =>
     request<GroupBuyInstanceVO>({ url: `/api/pub/group-buy/instance/${instanceId}`, anonymous: true }),
 
+  groupQuote:(id:number,deliveryType:number)=>request<{activity:GroupBuyActivityVO;deliveryFee:string;payAmount:string}>({
+    url:'/api/pub/group-buy/quote/'+id,params:{deliveryType},anonymous:true
+  }),
   launchGroupBuy: (data: { activityId: number } & GroupBuyOrderDto) =>
-    request<{ instanceId: number; shareCode: string }>({ url: '/api/u/group-buy/launch', method: 'POST', data }),
+    request<{ instanceId: number; shareCode: string; orderNo:string }>({ url: '/api/u/group-buy/launch', method: 'POST', data }),
 
   joinGroupBuy: (instanceId: number, data: GroupBuyOrderDto) =>
-    request<void>({ url: `/api/u/group-buy/${instanceId}/join`, method: 'POST', data }),
+    request<{orderNo:string}>({ url: `/api/u/group-buy/${instanceId}/join`, method: 'POST', data }),
 };

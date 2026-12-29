@@ -1,12 +1,5 @@
 <template>
   <view class="checkout-container">
-    <!-- Top Nav -->
-    <view class="header-nav">
-      <svg-icon name="arrow-back" :size="40" color="#757575" @click="goBack" />
-      <text class="title">确认订单</text>
-      <view style="width: 40rpx;"></view>
-    </view>
-
     <scroll-view scroll-y class="main-scroll">
       <!-- Group-Buy Banner -->
       <view v-if="isGroupBuyMode" class="gb-banner card">
@@ -23,8 +16,8 @@
           @tap="deliveryType = 1"
         >
           <svg-icon name="shipping" :size="48" :color="deliveryType === 1 ? '#2E7D32' : '#BDBDBD'" />
-          <text class="label">快递配送</text>
-          <text class="desc">同城配送</text>
+          <text class="label">同城配送</text>
+          <text class="desc">送至收货地址</text>
           <view v-if="deliveryType === 1" class="active-tag">已选</view>
         </view>
         <view 
@@ -34,7 +27,7 @@
         >
           <svg-icon name="home" :size="48" :color="deliveryType === 2 ? '#2E7D32' : '#BDBDBD'" />
           <text class="label">到店自提</text>
-          <text class="desc">到店自取</text>
+          <text class="desc">凭自提码取货</text>
           <view v-if="deliveryType === 2" class="active-tag">已选</view>
         </view>
       </view>
@@ -44,7 +37,7 @@
         <view class="address-info" @tap="goToAddress">
           <view class="left">
             <view v-if="preview?.address" class="top">
-              <view class="tag">家</view>
+              <view class="tag">收货</view>
               <text class="addr-text">{{ preview.address.fullAddress }}</text>
             </view>
             <text v-if="preview?.address" class="user-text">{{ preview.address.consignee }} {{ preview.address.phone }}</text>
@@ -58,7 +51,7 @@
             <svg-icon name="schedule" :size="32" color="#2E7D32" />
             <text class="label">配送时间</text>
           </view>
-          <text class="time">以商家确认为准</text>
+          <picker :range="slots" :value="slot" @change="chooseSlot"><text class="time">{{selectedTime || '尽快配送'}}　›</text></picker>
         </view>
       </view>
       <view v-else class="address-card card">
@@ -76,10 +69,12 @@
       </view>
 
       <!-- Goods List -->
-      <view class="goods-section card">
+      <view v-if="previewFailed" class="card retry-quote" @tap="retryPreview">结算信息加载失败，点击重试</view>
+      <view v-else-if="!preview" class="card retry-quote">正在核算订单…</view>
+      <view v-else class="goods-section card">
         <view class="shop-header">
           <svg-icon name="eco" :size="32" color="#2E7D32" />
-          <text class="shop-name">鲜果记 (精品果园店)</text>
+          <text class="shop-name">{{appStore.shopInfo?.name || '鲜果记'}}</text>
         </view>
         <view class="goods-list">
           <view v-for="item in preview?.items || []" :key="item.skuId" class="goods-item">
@@ -90,7 +85,7 @@
                 <text class="specs">{{ item.specName }}</text>
               </view>
               <view class="bottom">
-                <text class="price">¥{{ item.price }}</text>
+                <text class="price">¥{{ money(item.price) }}</text>
                 <text class="count">x {{ item.quantity }}</text>
               </view>
             </view>
@@ -99,41 +94,41 @@
       </view>
 
       <!-- Coupon & Remarks -->
-      <view class="coupon-remark-card card">
-        <view class="coupon-row" @tap="showCouponPicker">
+      <view v-if="preview && !previewFailed" class="coupon-remark-card card">
+        <view v-if="!isGroupBuyMode" class="coupon-row" @tap="showCouponPicker">
           <view class="left">
             <svg-icon name="local_offer" :size="36" color="#E53935" />
             <text class="label">优惠券</text>
           </view>
           <view class="right">
             <text class="coupon-avail">{{ usableCoupons.filter(c => !c.unavailableReason).length }} 张可用</text>
-            <text v-if="preview?.couponAmount && Number(preview.couponAmount) > 0" class="coupon-discount">-¥{{ preview.couponAmount }}</text>
+            <text v-if="preview?.couponAmount && Number(preview.couponAmount) > 0" class="coupon-discount">-¥{{ money(preview.couponAmount) }}</text>
             <svg-icon name="chevron-right" :size="28" color="#BDBDBD" />
           </view>
         </view>
-        <view class="divider"></view>
+        <view v-if="!isGroupBuyMode" class="divider"></view>
         <view class="remark-row">
           <svg-icon name="edit" :size="36" color="#BDBDBD" />
           <view class="remark-content">
             <text class="label">备注说明</text>
-            <input class="remark-input" placeholder="Anything for the shopkeeper?" v-model="remark" />
+            <input class="remark-input" maxlength="255" placeholder="如有特殊要求，请在这里说明" v-model="remark" />
           </view>
         </view>
       </view>
 
       <!-- Price Details -->
-      <view class="price-detail-card card">
+      <view v-if="preview && !previewFailed" class="price-detail-card card">
         <view class="row">
           <text class="label">商品小计</text>
-          <text class="value">¥{{ preview?.goodsAmount || '0.00' }}</text>
+          <text class="value">¥{{ money(preview?.goodsAmount) }}</text>
         </view>
-        <view class="row">
+        <view v-if="Number(preview?.discountAmount)>0" class="row">
           <text class="label">优惠金额</text>
-          <text class="value discount">-¥{{ preview?.discountAmount || '0.00' }}</text>
+          <text class="value discount">-¥{{ money(preview?.discountAmount) }}</text>
         </view>
-        <view class="row">
+        <view v-if="Number(preview?.couponAmount)>0" class="row">
           <text class="label">优惠券抵扣</text>
-          <text class="value discount">-¥{{ preview?.couponAmount || '0.00' }}</text>
+          <text class="value discount">-¥{{ money(preview?.couponAmount) }}</text>
         </view>
         <view class="row">
           <view class="label-with-tag">
@@ -141,7 +136,7 @@
             <text v-if="deliveryType === 1 && preview?.deliveryFee != null && Number(preview.deliveryFee) === 0" class="free-tag">免配送费</text>
           </view>
           <view class="value-group">
-            <text class="value">¥{{ preview?.deliveryFee || '0.00' }}</text>
+            <text class="value">¥{{ money(preview?.deliveryFee) }}</text>
           </view>
         </view>
         <view v-if="preview?.promotionTip" class="row">
@@ -150,7 +145,7 @@
         </view>
         <view class="total-divider"></view>
         <view class="total-row">
-          <text class="total-label">共 {{ totalQuantity }} 件, 实付合计</text>
+          <text class="total-label">共 {{ totalQuantity }} 件　实付合计</text>
           <text class="total-price">¥{{ finalPrice }}</text>
         </view>
       </view>
@@ -203,18 +198,19 @@
 
     <!-- Bottom Bar -->
     <view class="bottom-bar">
-      <view v-if="!shopOpen" class="closed-bar-tip">
+      <view v-if="previewFailed || !appStore.shopInfo" class="retry-quote" @tap="retryPreview">重新加载结算信息 ›</view>
+      <view v-else-if="!shopOpen" class="closed-bar-tip">
         <svg-icon name="store" :size="28" color="#C62828" />
         <text class="closed-bar-text">店铺休息中，暂无法下单</text>
       </view>
       <view v-else class="price-info">
         <view class="price-row">
-          <text class="label">合计:</text>
+          <text class="label">合计</text>
           <text class="price">¥{{ finalPrice }}</text>
         </view>
         <text v-if="totalDiscount > 0" class="discount-text">已优惠 ¥{{ totalDiscount }}</text>
       </view>
-      <button class="submit-btn" :class="{ disabled: !shopOpen }" :disabled="!shopOpen" @tap="submitOrder">{{ shopOpen ? '提交订单' : '店铺休息中' }}</button>
+      <button class="submit-btn" :class="{ disabled: !canSubmit }" :disabled="!canSubmit" @tap="submitOrder">{{submitLabel}}</button>
     </view>
   </view>
 </template>
@@ -223,6 +219,8 @@
 import { ref, computed, watch } from 'vue';
 import { onShow, onLoad } from '@dcloudio/uni-app';
 import { useAppStore } from '@/stores/app';
+import { shopApi } from '@/api/modules/shop';
+import { checkoutSource } from '@/utils/purchase';
 import { orderApi } from '@/api/modules/order';
 import { promoApi } from '@/api/modules/promo';
 import { userApi } from '@/api/modules/user';
@@ -235,6 +233,21 @@ import type { UserCouponVO, GroupBuyActivityVO, GroupBuyInstanceVO } from '@/api
 const appStore = useAppStore();
 const shopOpen = computed(() => appStore.shopInfo?.isOpen === 1);
 const deliveryType = ref<1 | 2>(1);
+const selectedTime = ref('');
+const slots = ref(['尽快配送']);
+const slot = computed(() => Math.max(0, slots.value.indexOf(selectedTime.value)));
+function chooseSlot(e: {detail:{value:number|string}}) {
+  const index = Number(e.detail.value);
+  selectedTime.value = index ? slots.value[index] : '';
+}
+async function refreshSlots() {
+  try {
+    const setting = await shopApi.deliverySetting();
+    slots.value = ['尽快配送', ...(setting.availableSlots || [])];
+  } catch {
+    slots.value = ['尽快配送'];
+  }
+}
 const remark = ref('');
 const preview = ref<OrderPreviewVO | null>(null);
 const selectedCouponId = ref<number | undefined>();
@@ -249,10 +262,25 @@ const isWechatPayEnabled = import.meta.env.VITE_ENABLE_WECHAT_PAY === 'true';
 const demoPayMethod = (import.meta.env.VITE_DEMO_PAY_METHOD || 'mock') as 'mock' | 'offline' | 'reservation';
 const currentPayMethod = computed(() => isWechatPayEnabled ? 'wechat' : demoPayMethod);
 
-const finalPrice = computed(() => {
-  if (preview.value) return preview.value.payAmount;
-  return '0.00';
+const money = (amount?: string | number) => Number(amount ?? 0).toFixed(2);
+const previewFailed = ref(false);
+const quoting = ref(false);
+let quoteVersion = 0;
+const canSubmit = computed(() => shopOpen.value && !!preview.value?.items?.length &&
+  !previewFailed.value && !quoting.value && !submitLoading.value);
+const submitLabel = computed(() => {
+  if (submitLoading.value) return '提交中…';
+  if (quoting.value) return '核算中…';
+  if (previewFailed.value || !appStore.shopInfo) return '等待重试';
+  return shopOpen.value ? '提交订单' : '店铺休息中';
 });
+const finalPrice = computed(() => quoting.value ? '…' : money(preview.value?.payAmount));
+function retryPreview() {
+  if (quoting.value) return;
+  appStore.loadShopInfo();
+  refreshSlots();
+  loadPreview();
+}
 
 const totalQuantity = computed(() => {
   if (!preview.value?.items) return 0;
@@ -267,79 +295,97 @@ const totalDiscount = computed(() => {
 });
 
 async function loadPreview() {
+  const version = ++quoteVersion;
+  quoting.value = true;
+  previewFailed.value = false;
   try {
     // 拼团模式：跳过普通订单预览，构造简化预览
     const gbActivityId = Number(routeOptions.value.groupBuyActivityId || 0);
     const gbInstanceId = Number(routeOptions.value.groupBuyInstanceId || 0);
     if (gbActivityId || gbInstanceId) {
-      let activityId = gbActivityId;
-      if (gbInstanceId) {
-        try {
-          groupBuyInstance.value = await promoApi.groupBuyDetail(gbInstanceId);
-          activityId = groupBuyInstance.value?.activityId || 0;
-        } catch (e) { console.warn('加载拼团实例失败', e); }
+      if ((gbActivityId && gbInstanceId) || routeOptions.value.skuId || routeOptions.value.cartItemIds)
+        throw new Error('购买方式冲突，请重新选择');
+      const instance=gbInstanceId?await promoApi.groupBuyDetail(gbInstanceId):null;
+      if(instance && (instance.status!==1 || instance.currentSize>=instance.targetSize))throw new Error('拼团已满或已结束');
+      const quote=await promoApi.groupQuote(instance?.activityId||gbActivityId,deliveryType.value);
+      if(version!==quoteVersion)return;
+      const ga=quote.activity;
+      if (ga.skuStock <= 0) {
+        uni.showToast({ title:'拼团规格已售罄',icon:'none' });
+        throw new Error('拼团规格已售罄');
       }
-      if (activityId) {
-        try {
-          // 通过 by-product 重新拿活动详情（含商品名/图）
-          if (groupBuyInstance.value?.productId) {
-            groupBuyActivity.value = await promoApi.groupBuyByProduct(groupBuyInstance.value.productId);
-          } else {
-            // 仅有 activityId 时，从已知信息构造，依赖后端提供的字段
-            const list = await promoApi.groupBuyPage({ page: 1, size: 50 });
-            groupBuyActivity.value = list.list.find(a => a.id === activityId) || null;
-          }
-        } catch (e) { console.warn('加载拼团活动失败', e); }
+      groupBuyActivity.value=ga;
+      groupBuyInstance.value=instance;
+      const address = preview.value?.address || await loadDefaultAddress();
+      let pickupPoint = preview.value?.pickupPoint || null;
+      if (!pickupPoint && deliveryType.value === 2 && routeOptions.value.pickupPointId) {
+        const points = await shopApi.pickupPointList();
+        pickupPoint = points.find(p => p.id === Number(routeOptions.value.pickupPointId)) || null;
       }
-      const ga = groupBuyActivity.value;
-      if (ga) {
-        const address = preview.value?.address || await loadDefaultAddress();
-        preview.value = {
-          items: [{
-            skuId: ga.skuId,
-            productId: ga.productId,
-            productName: ga.productName,
-            specName: '',
-            image: ga.mainImage,
-            price: ga.groupPrice,
-            quantity: 1,
-            subtotal: ga.groupPrice,
-          }],
-          goodsAmount: ga.groupPrice,
-          deliveryFee: '0.00',
-          couponAmount: '0.00',
-          discountAmount: '0.00',
-          payAmount: ga.groupPrice,
-          address,
-          pickupPoint: preview.value?.pickupPoint,
-        } as any;
-      }
+      if (version !== quoteVersion) return;
+      preview.value = {
+        items: [{
+          skuId: ga.skuId,
+          productId: ga.productId,
+          productName: ga.productName,
+          specName: ga.specName,
+          image: ga.mainImage,
+          originalPrice: ga.originalPrice,
+          price: ga.groupPrice,
+          quantity: 1,
+          subtotal: ga.groupPrice,
+        }],
+        goodsAmount: ga.groupPrice,
+        deliveryFee: quote.deliveryFee,
+        couponAmount: '0.00',
+        discountAmount: '0.00',
+        payAmount: quote.payAmount,
+        address,
+        pickupPoint,
+        promotionTip: '',
+      };
       return;
     }
 
-    const cartItemIds = routeOptions.value.cartItemIds?.split(',').map(Number).filter(Boolean) || [];
+    if (routeOptions.value.groupBuyActivityId !== undefined || routeOptions.value.groupBuyInstanceId !== undefined)
+      throw new Error('拼团编号无效，请重新选择');
     const data = await orderApi.preview({
       deliveryType: deliveryType.value,
       addressId: preview.value?.address?.id || (routeOptions.value.addressId ? Number(routeOptions.value.addressId) : undefined),
       pickupPointId: deliveryType.value === 2 ? (preview.value?.pickupPoint?.id || (routeOptions.value.pickupPointId ? Number(routeOptions.value.pickupPointId) : undefined)) : undefined,
-      cartItemIds: cartItemIds.length ? cartItemIds : undefined,
+      ...checkoutSource(routeOptions.value),
+      deliveryTime: deliveryType.value === 1 ? selectedTime.value || undefined : undefined,
       userCouponId: selectedCouponId.value,
       userRemark: remark.value || undefined,
     });
+    if (version !== quoteVersion) return;
+    if (deliveryType.value === 2) data.address = preview.value?.address ?? null;
+    if (deliveryType.value === 1) data.pickupPoint = preview.value?.pickupPoint ?? null;
     preview.value = data;
     // Load usable coupons based on preview items
     if (data.items?.length) {
       try {
-        usableCoupons.value = await promoApi.usableCoupons({
+        const coupons = await promoApi.usableCoupons({
           totalAmount: data.goodsAmount,
           productIds: data.items.map(i => i.productId),
         });
+        if (version === quoteVersion) usableCoupons.value = coupons;
       } catch {
-        usableCoupons.value = [];
+        if (version === quoteVersion) usableCoupons.value = [];
       }
     }
   } catch (e) {
+    if (version === quoteVersion) {
+      if (deliveryType.value === 2 && routeOptions.value.pickupPointId && !preview.value?.pickupPoint) {
+        delete routeOptions.value.pickupPointId;
+        uni.removeStorageSync('preferredPoint');
+      }
+      previewFailed.value = true;
+      selectedCouponId.value = undefined;
+    }
     console.warn('加载订单预览失败', e);
+  } finally {
+    if (version === quoteVersion) quoting.value = false;
   }
 }
 
@@ -361,12 +407,14 @@ async function loadDefaultAddress() {
 }
 
 onLoad(options => {
-  routeOptions.value = options || {};
+  appStore.loadShopInfo();
+  routeOptions.value = {...options,pickupPointId:options?.pickupPointId||uni.getStorageSync('preferredPoint')||''};
   loadPreview();
 });
 
 // When returning from address/pickup page, reload preview with selected address or pickup point
 onShow(() => {
+  refreshSlots();
   const pages = getCurrentPages();
   const page = pages[pages.length - 1] as any;
 
@@ -398,6 +446,7 @@ watch(deliveryType, () => {
 });
 
 async function showCouponPicker() {
+  if (quoting.value || previewFailed.value) return;
   if (!usableCoupons.value.length) {
     return uni.showToast({ title: '暂无可用优惠券', icon: 'none' });
   }
@@ -418,10 +467,6 @@ async function selectCoupon(couponId: number) {
   await loadPreview();
 }
 
-function goBack() {
-  uni.navigateBack();
-}
-
 function goToAddress() {
   uni.navigateTo({ url: '/pagesC/address/index?select=1' });
 }
@@ -431,7 +476,11 @@ function goToPickupPoint() {
 }
 
 async function submitOrder() {
-  if (submitLoading.value) return;
+  if (!canSubmit.value) return;
+  if (deliveryType.value === 1 && selectedTime.value && !slots.value.includes(selectedTime.value)) {
+    refreshSlots();
+    return uni.showToast({title:'预约时段已失效，请重新选择',icon:'none'});
+  }
   // Validate address/pickup point before submit
   if (deliveryType.value === 1 && !preview.value?.address?.id) {
     return uni.showToast({ title: '请选择收货地址', icon: 'none' });
@@ -445,33 +494,37 @@ async function submitOrder() {
     // 拼团：开团 / 参团
     if (isGroupBuyMode.value) {
       const orderDto = {
+        expectedAmount: preview.value?.payAmount,
         addressId: deliveryType.value === 1 ? preview.value?.address?.id : undefined,
         pickupPointId: deliveryType.value === 2 ? preview.value?.pickupPoint?.id : undefined,
         deliveryType: deliveryType.value,
+        deliveryTime: deliveryType.value === 1 ? selectedTime.value || undefined : undefined,
         userRemark: remark.value || undefined,
         payMethod: currentPayMethod.value,
       };
-      let instanceId: number;
-      if (groupBuyInstance.value) {
-        await promoApi.joinGroupBuy(groupBuyInstance.value.id, orderDto);
-        instanceId = groupBuyInstance.value.id;
-      } else if (groupBuyActivity.value) {
-        const res = await promoApi.launchGroupBuy({ activityId: groupBuyActivity.value.id, ...orderDto });
-        instanceId = res.instanceId;
-      } else {
-        throw new Error('拼团信息缺失');
-      }
+      const joined=groupBuyInstance.value;
+      const result=joined?await promoApi.joinGroupBuy(joined.id,orderDto)
+        :await promoApi.launchGroupBuy({activityId:groupBuyActivity.value!.id,...orderDto});
+      const instanceId=joined?.id || ('instanceId' in result ? result.instanceId : 0);
       uni.hideLoading();
-      uni.redirectTo({ url: `/pagesC/group-buy/detail?id=${instanceId}` });
+      if(currentPayMethod.value==='mock'){
+        try { await orderApi.pay(result.orderNo,{payMethod:'mock'}); }
+        catch {
+          uni.redirectTo({url:'/pagesB/payment-result/index?orderNo='+result.orderNo});
+          return;
+        }
+      }
+      uni.redirectTo({url:'/pagesC/group-buy/detail?id='+instanceId});
       return;
     }
 
-    const cartItemIds = routeOptions.value.cartItemIds?.split(',').map(Number).filter(Boolean) || [];
     const result = await orderApi.submit({
+      expectedAmount: preview.value?.payAmount,
       addressId: deliveryType.value === 1 ? preview.value?.address?.id : undefined,
       pickupPointId: deliveryType.value === 2 ? preview.value?.pickupPoint?.id : undefined,
       deliveryType: deliveryType.value,
-      cartItemIds: cartItemIds.length ? cartItemIds : undefined,
+      ...checkoutSource(routeOptions.value),
+      deliveryTime: deliveryType.value === 1 ? selectedTime.value || undefined : undefined,
       userCouponId: selectedCouponId.value,
       userRemark: remark.value || undefined,
       payMethod: currentPayMethod.value,
@@ -488,6 +541,8 @@ async function submitOrder() {
   } catch (e) {
     uni.hideLoading();
     console.warn('提交订单失败', e);
+    refreshSlots();
+    await loadPreview();
   } finally {
     submitLoading.value = false;
   }
@@ -496,29 +551,16 @@ async function submitOrder() {
 
 <style lang="scss" scoped>
 .checkout-container {
-  height: 100vh;
+  height: calc(100vh - var(--window-top, 0px));
   display: flex;
   flex-direction: column;
   background-color: $color-bg-page;
 }
 
-.header-nav {
-  padding: $space-2 $space-4;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background-color: #ffffff;
-  border-bottom: 2rpx solid $color-divider;
-  z-index: 100;
-
-  .title {
-    font-size: $font-lg;
-    font-weight: $weight-semibold;
-    color: $color-text-primary;
-  }
-}
-
+.retry-quote { text-align:center; padding:30rpx; color:#00654b; font-size:27rpx; }
 .main-scroll {
+  min-height: 0;
+  box-sizing: border-box;
   flex: 1;
   padding: $space-3;
   padding-bottom: 140rpx; /* Leave space for bottom bar */

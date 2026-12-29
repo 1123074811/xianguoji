@@ -1,8 +1,10 @@
 <template>
   <view class="goods-card" hover-class="btn-active" @tap="handleTap">
     <view class="image-wrapper">
-      <image :src="imageSrc" mode="aspectFill" class="goods-image" @error="handleImageError" />
-      <view v-if="goods.isGroupBuy" class="tag group-buy-tag">拼团</view>
+      <view v-if="art" class="orchard-img" :style="art"></view>
+      <image v-else :src="imageSrc" mode="aspectFill" class="goods-image" @error="handleImageError" />
+      <view v-if="inBag" class="bag-note">袋中 {{ inBag }} 件</view>
+      <view v-else-if="goods.isGroupBuy" class="tag group-buy-tag">拼团</view>
       <view v-if="stock <= 0" class="out-of-stock-mask">已售罄</view>
     </view>
     <view class="info-wrapper">
@@ -11,105 +13,43 @@
         <view class="price-box">
           <text class="currency">¥</text>
           <text class="price">{{ price }}</text>
-          <text v-if="goods.originalPrice" class="original-price">¥{{ goods.originalPrice }}</text>
+          <text v-if="Number(goods.maxPrice) > Number(price)" class="currency">起</text>
         </view>
-        <view class="add-btn" @tap.stop="handleAddToCart">
-          <svg-icon name="add" :size="24" color="#FFFFFF" />
-        </view>
+        <view v-if="stock > 0" class="select-buy" role="button" :aria-label="'选购' + goods.name"
+          @tap.stop="emit('quick', goods.id)">选购</view>
+        <text v-else class="sold">已售罄</text>
       </view>
     </view>
-    <view
-      v-if="ball.visible"
-      class="fly-ball"
-      :style="ballStyle"
-    >+</view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, nextTick } from 'vue';
+import { computed, ref } from 'vue';
 import { useCartStore } from '@/stores/cart';
-import SvgIcon from './svg-icon.vue';
+import { useUserStore } from '@/stores/user';
 import { resolveImageUrl } from '@/utils/image';
 
 const props = defineProps<{
   goods: any
 }>();
 
-const cartStore = useCartStore();
+import { orchardImage } from '@/utils/orchard';
+const emit = defineEmits<{ (event: 'quick', id: number): void }>();
+const art=computed(()=>orchardImage(props.goods.mainImage));
+const cart = useCartStore();
+const user = useUserStore();
+const inBag = computed(() => user.isLogin ? cart.items.reduce((n, row) =>
+  row.productId === props.goods.id ? n + row.quantity : n, 0) : 0);
 const imageLoadFailed = ref(false);
 const fallbackImage = '/static/images/goods/apple.png';
 const imageSrc = computed(() => imageLoadFailed.value ? fallbackImage : resolveImageUrl(props.goods.mainImage || props.goods.image) || fallbackImage);
-const price = computed(() => props.goods.isGroupBuy ? props.goods.groupBuyPrice : (props.goods.minPrice || props.goods.price || '0.00'));
+const price = computed(() => props.goods.isGroupBuy ? props.goods.groupBuyPrice : (props.goods.minPrice ?? props.goods.price ?? '0.00'));
 const stock = computed(() => props.goods.totalStock ?? props.goods.stock ?? 0);
 
 function handleTap() {
   uni.navigateTo({
     url: `/pagesA/goods-detail/index?id=${props.goods.id}`
   });
-}
-
-const ball = reactive({ visible: false, x: 0, y: 0, dx: 0, dy: 0, flying: false });
-const ballStyle = computed(() => ({
-  left: ball.x + 'px',
-  top: ball.y + 'px',
-  transform: ball.flying
-    ? `translate(${ball.dx}px, ${ball.dy}px) scale(0.3)`
-    : 'translate(0, 0) scale(1)',
-  opacity: ball.flying ? 0.4 : 1,
-  transition: ball.flying
-    ? 'transform 600ms cubic-bezier(0.55, -0.2, 0.7, 0.4), opacity 600ms ease'
-    : 'none',
-}));
-
-async function handleAddToCart(e: any) {
-  if (!props.goods.defaultSkuId) {
-    uni.showToast({ title: '请先选择规格', icon: 'none', duration: 1200 });
-    setTimeout(() => {
-      uni.navigateTo({ url: `/pagesA/goods-detail/index?id=${props.goods.id}` });
-    }, 600);
-    return;
-  }
-
-  // 取点击位置（视口坐标），优先 changedTouches，回退 detail
-  const touch = e?.changedTouches?.[0] || e?.touches?.[0];
-  const startX = touch?.clientX ?? e?.detail?.x ?? 0;
-  const startY = touch?.clientY ?? e?.detail?.y ?? 0;
-
-  // 终点：底部 tab 栏中央（购物车是5个tab中第3个，正好屏幕中线）
-  let endX = startX;
-  let endY = startY + 200;
-  try {
-    const sys = uni.getWindowInfo ? uni.getWindowInfo() : uni.getSystemInfoSync();
-    endX = sys.windowWidth / 2;
-    endY = sys.windowHeight - 40; // 约 tab 图标中心
-  } catch (_) {}
-
-  ball.x = startX - 16;
-  ball.y = startY - 16;
-  ball.dx = 0;
-  ball.dy = 0;
-  ball.flying = false;
-  ball.visible = true;
-
-  await nextTick();
-  // 触发动画
-  ball.dx = endX - startX;
-  ball.dy = endY - startY;
-  ball.flying = true;
-
-  // 并行调用加车
-  try {
-    await cartStore.addToCart(props.goods.defaultSkuId, 1);
-  } catch (err) {
-    console.warn('加车失败', err);
-    uni.showToast({ title: '加入购物车失败', icon: 'none', duration: 1200 });
-  }
-
-  setTimeout(() => {
-    ball.visible = false;
-    ball.flying = false;
-  }, 650);
 }
 
 function handleImageError() {
@@ -120,8 +60,8 @@ function handleImageError() {
 <style lang="scss" scoped>
 .goods-card {
   background-color: $color-bg-card;
-  border-radius: $radius-md;
-  box-shadow: $shadow-card;
+  border-radius: 30rpx;
+  min-width: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -129,9 +69,9 @@ function handleImageError() {
   .image-wrapper {
     position: relative;
     width: 100%;
-    // 微信小程序不支持 aspect-ratio，用 padding-bottom 撑正方形
+    // 微信小程序不支持 aspect-ratio，用 padding-bottom 固定图片比例
     height: 0;
-    padding-bottom: 100%;
+    padding-bottom: 72%;
     background-color: $color-bg-page;
 
     .goods-image {
@@ -170,82 +110,36 @@ function handleImageError() {
     }
   }
 
-  .info-wrapper {
-    padding: $space-2;
-    display: flex;
-    flex-direction: column;
-    gap: $space-2;
-
-    .goods-name {
-      font-size: $font-base;
-      color: $color-text-primary;
-      font-weight: $weight-medium;
-      @include text-ellipsis-2;
-      height: 80rpx;
-    }
-
-    .price-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-
-      .price-box {
-        display: flex;
-        align-items: baseline;
-        gap: 4rpx;
-
-        .currency {
-          font-size: $font-xs;
-          color: $color-primary;
-          font-weight: $weight-semibold;
-        }
-
-        .price {
-          font-size: $font-md;
-          color: $color-primary;
-          font-weight: $weight-semibold;
-        }
-
-        .original-price {
-          font-size: $font-xs;
-          color: $color-text-placeholder;
-          text-decoration: line-through;
-          margin-left: 4rpx;
-        }
-      }
-
-      .add-btn {
-        width: 48rpx;
-        height: 48rpx;
-        background-color: $color-primary;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: #ffffff;
-
-        .icon-add {
-          font-size: 24rpx;
-        }
-      }
-    }
+  .info-wrapper {padding:17rpx 20rpx 15rpx}
+  .goods-name {
+    display:block;
+    white-space:nowrap;
+    text-overflow:ellipsis;
+    overflow:hidden;
+    font-size:28rpx;
+    line-height:44rpx;
+    color:#172f27;
+    font-weight:600;
   }
+  .price-row,.price-box,.select-buy {display:flex;align-items:center}
+  .price-row {justify-content:space-between;margin-top:8rpx;min-height:66rpx}
+  .price-box {flex-wrap:wrap;align-items:baseline;gap:3rpx;color:#00634b;font-weight:700;min-width:0;font-variant-numeric:tabular-nums}
+  .currency {font-size:21rpx}
+  .price {font-size:32rpx}
+  .select-buy {position:relative;flex:none;justify-content:center;width:100rpx;height:58rpx;color:#fff;background:#00654b;border-radius:32rpx;font-size:24rpx;font-weight:600}
+  .select-buy:after {content:'';position:absolute;inset:-12rpx}
+  .bag-note {position:absolute;left:12rpx;top:12rpx;padding:5rpx 14rpx;font-size:21rpx;border-radius:22rpx;background:#fffffff0;color:#005942;font-weight:600}
+}
+.orchard-img {position:absolute;inset:0;display:flex;justify-content:center;align-items:center}
+.orchard-img:before {
+  content:'';
+  width:67%;
+  padding-bottom:67%;
+  background-image:url('/static/orchard/fruit.webp');
+  background-size:300% 200%;
+  background-position:inherit;
+  filter:drop-shadow(0 10rpx 8rpx #69260422);
 }
 
-.fly-ball {
-  position: fixed;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: $color-primary;
-  color: #ffffff;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 32px;
-  text-align: center;
-  z-index: 9999;
-  pointer-events: none;
-  box-shadow: 0 4rpx 12rpx rgba(46, 125, 50, 0.4);
-  will-change: transform, opacity;
-}
+.sold {font-size:22rpx;color:#75827b}
 </style>

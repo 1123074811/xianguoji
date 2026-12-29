@@ -31,7 +31,7 @@
         <text class="product-name">{{ instance?.productName || '拼团商品' }}</text>
         <view class="price-row">
           <text class="group-price">¥{{ instance?.groupPrice || '--' }}</text>
-          <text class="original-price">¥{{ activity?.originalPrice || '--' }}</text>
+          <text class="original-price" v-if="saveAmount">¥{{ normalPrice }}</text>
           <view class="size-tag">{{ instance?.targetSize || '?' }}人团</view>
         </view>
         <view class="save-row" v-if="saveAmount">
@@ -115,29 +115,28 @@
         <button class="btn btn-secondary" @tap="goProductDetail">查看商品</button>
       </template>
       <template v-else-if="instance?.status === 3">
-        <button class="btn btn-secondary" @tap="goProductDetail">查看其他拼团</button>
+        <button class="btn btn-secondary" @tap="browseGroups">查看其他拼团</button>
       </template>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { onShareAppMessage } from '@dcloudio/uni-app';
+import { ref, computed, onUnmounted } from 'vue';
+import { onLoad, onShareAppMessage } from '@dcloudio/uni-app';
 import { promoApi } from '@/api/modules/promo';
 import { catalogApi } from '@/api/modules/catalog';
 import { useUserStore } from '@/stores/user';
 import { resolveImageUrl } from '@/utils/image';
 import SvgIcon from '@/components/svg-icon.vue';
-import type { GroupBuyInstanceVO, GroupBuyActivityVO } from '@/api/types/promo';
+import type { GroupBuyInstanceVO } from '@/api/types/promo';
 import type { ProductDetailVO } from '@/api/types/catalog';
 
 const instance = ref<GroupBuyInstanceVO | null>(null);
-const activity = ref<GroupBuyActivityVO | null>(null);
 const product = ref<ProductDetailVO | null>(null);
 const userStore = useUserStore();
 const now = ref(Date.now());
-const defaultAvatar = '/static/avatar-default.png';
+const defaultAvatar = '/static/images/logo.png';
 let timer: any = null;
 
 const remaining = computed(() => {
@@ -152,12 +151,10 @@ const progressPercent = computed(() => {
   return Math.min(100, Math.round((instance.value.currentSize / instance.value.targetSize) * 100));
 });
 
+const normalPrice = computed(() => product.value?.skuList.find(s => s.id === instance.value?.skuId)?.price);
 const saveAmount = computed(() => {
-  if (!activity.value) return '';
-  const group = Number(activity.value.groupPrice || 0);
-  const orig = Number(activity.value.originalPrice || 0);
-  const diff = orig - group;
-  return diff > 0 ? diff.toFixed(0) : '';
+  const diff = Math.round(Number(normalPrice.value)*100) - Math.round(Number(instance.value?.groupPrice)*100);
+  return diff > 0 ? (diff/100).toFixed(2) : '';
 });
 
 const meIsParticipant = computed(() => {
@@ -202,9 +199,6 @@ async function loadRelated() {
     try {
       product.value = await catalogApi.productDetail(productId);
     } catch { /* ignore */ }
-    try {
-      activity.value = await promoApi.groupBuyByProduct(productId);
-    } catch { /* ignore */ }
   }
 }
 
@@ -219,14 +213,23 @@ function copyShareLink() {
   const path = `/pagesC/group-buy/share?${code ? `code=${code}` : `id=${id}`}`;
   const base = typeof window !== 'undefined' ? window.location.origin : '';
   uni.setClipboardData({
-    data: base ? `${base}${path}` : path,
+    data: base ? base + '/#' + path : path,
     success: () => uni.showToast({ title: '链接已复制', icon: 'success' }),
   });
 }
 
 async function goJoin() {
   if (!instance.value) return;
+  if(!userStore.isLogin){
+    uni.navigateTo({url:'/pages/login/login?join='+instance.value.id});
+    return;
+  }
+  if(instance.value.currentSize>=instance.value.targetSize) return uni.showToast({title:'名额已满，等待团员付款',icon:'none'});
   uni.navigateTo({ url: `/pagesB/checkout/index?groupBuyInstanceId=${instance.value.id}` });
+}
+
+function browseGroups() {
+  uni.redirectTo({url:'/pagesC/group-buy/index'});
 }
 
 function goProductDetail() {
@@ -249,10 +252,8 @@ onShareAppMessage(() => {
   };
 });
 
-onMounted(() => {
-  const pages = getCurrentPages();
-  const page = pages[pages.length - 1] as any;
-  const opts = page?.options || {};
+onLoad(options => {
+  const opts = options || {};
   const code = opts.code || opts.shareCode || '';
   const id = Number(opts.id || opts.instanceId || 0);
   if (code) {

@@ -1,5 +1,10 @@
 <template>
   <view class="gb-detail">
+    <view v-if="!instance" class="card">
+      <text>{{ failed ? '拼团不存在或加载失败' : '正在加载拼团…' }}</text>
+      <button v-if="failed" @tap="refresh()">重新加载</button>
+    </view>
+    <template v-else>
     <view class="header card">
       <image v-if="instance?.mainImage" :src="resolveImageUrl(instance.mainImage)" mode="aspectFill" class="cover" />
       <view class="info">
@@ -14,12 +19,12 @@
     <view class="status-card card">
       <template v-if="instance?.status === 1">
         <text class="status status-doing">拼团进行中</text>
-        <text class="progress">还差 {{ remaining }} 人成团</text>
+        <text class="progress">{{remaining?'还差 '+remaining+' 人，全部付款后成团':'名额已满，等待团员付款'}}</text>
         <text class="countdown" v-if="countdown">剩余 {{ countdown }} 自动结束</text>
       </template>
       <template v-else-if="instance?.status === 2">
         <text class="status status-success">已成团</text>
-        <text class="desc">订单已进入备货流程</text>
+        <text class="desc">团员已付款，可在订单中跟踪进度</text>
       </template>
       <template v-else-if="instance?.status === 3">
         <text class="status status-fail">拼团失败</text>
@@ -42,7 +47,7 @@
       </view>
     </view>
 
-    <view class="share-card card" v-if="instance?.shareCode">
+    <view class="share-card card" v-if="instance?.shareCode && instance.status===1 && emptySlots>0">
       <text class="section-title">邀请好友参团</text>
       <view class="share-row">
         <text class="code">分享码：{{ instance.shareCode }}</text>
@@ -53,13 +58,13 @@
     <view class="action-bar">
       <template v-if="instance?.status === 1">
         <!-- #ifdef MP-WEIXIN -->
-        <button class="btn btn-share" open-type="share">邀请好友</button>
+        <button v-if="emptySlots>0" class="btn btn-share" open-type="share">邀请好友</button>
         <!-- #endif -->
         <!-- #ifdef H5 -->
-        <button class="btn btn-share" @tap="copyShareLink">复制邀请链接</button>
+        <button v-if="emptySlots>0" class="btn btn-share" @tap="copyShareLink">复制邀请链接</button>
         <!-- #endif -->
-        <button v-if="!meIsParticipant" class="btn btn-primary" @tap="goJoin">立即参团</button>
-        <button v-else class="btn btn-disabled" disabled>已在拼团中</button>
+        <button v-if="!meIsParticipant && emptySlots>0" class="btn btn-primary" @tap="goJoin">立即参团</button>
+        <button v-else class="btn btn-primary" @tap="goOrders">查看订单</button>
       </template>
       <template v-else-if="instance?.status === 2">
         <button class="btn btn-secondary" @tap="goOrders">查看订单</button>
@@ -68,12 +73,13 @@
         <button class="btn btn-secondary" @tap="goBack">返回</button>
       </template>
     </view>
+    </template>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { onShareAppMessage } from '@dcloudio/uni-app';
+import { ref, computed, onUnmounted } from 'vue';
+import { onLoad, onShow, onHide, onShareAppMessage } from '@dcloudio/uni-app';
 import { promoApi } from '@/api/modules/promo';
 import { useUserStore } from '@/stores/user';
 import { resolveImageUrl } from '@/utils/image';
@@ -82,7 +88,7 @@ import type { GroupBuyInstanceVO } from '@/api/types/promo';
 const instance = ref<GroupBuyInstanceVO | null>(null);
 const userStore = useUserStore();
 const now = ref(Date.now());
-const defaultAvatar = '/static/avatar-default.png';
+const defaultAvatar = '/static/images/logo.png';
 let timer: any = null;
 
 const remaining = computed(() => {
@@ -109,15 +115,20 @@ const countdown = computed(() => {
   return `${m}分${s}秒`;
 });
 
-async function loadDetail(instanceId: number, shareCode: string) {
+const failed = ref(false);
+let instanceId = 0, shareCode = '', loading = false;
+async function refresh() {
+  if (loading) return;
+  loading = true;
+  failed.value = false;
   try {
-    if (instanceId) {
-      instance.value = await promoApi.groupBuyDetail(instanceId);
-    } else if (shareCode) {
-      instance.value = await promoApi.groupBuyByShareCode(shareCode);
-    }
-  } catch (e) {
-    uni.showToast({ title: '加载拼团失败', icon: 'none' });
+    if (instanceId) instance.value = await promoApi.groupBuyDetail(instanceId);
+    else if (shareCode) instance.value = await promoApi.groupBuyByShareCode(shareCode);
+    failed.value = !instance.value;
+  } catch {
+    failed.value = true;
+  } finally {
+    loading = false;
   }
 }
 
@@ -131,32 +142,44 @@ function copyShareLink() {
   const path = `/pagesC/group-buy/share?code=${code}`;
   const base = typeof window !== 'undefined' ? window.location.origin : '';
   uni.setClipboardData({
-    data: base ? `${base}${path}` : path,
+    data: base ? base + '/#' + path : path,
     success: () => uni.showToast({ title: '链接已复制', icon: 'success' }),
   });
 }
 
 async function goJoin() {
   if (!instance.value) return;
+  if(!userStore.isLogin){
+    uni.navigateTo({url:'/pages/login/login?join='+instance.value.id});
+    return;
+  }
+  if(instance.value.currentSize>=instance.value.targetSize) return uni.showToast({title:'名额已满，等待团员付款',icon:'none'});
   const url = `/pagesB/checkout/index?groupBuyInstanceId=${instance.value.id}`;
   uni.navigateTo({ url });
 }
 
-function goOrders() {
-  uni.switchTab({ url: '/pages/order/order' });
-}
+import {openGroupOrders as goOrders} from '@/utils/group-buy';
 
 function goBack() {
   uni.navigateBack();
 }
 
-onMounted(() => {
-  const pages = getCurrentPages();
-  const page = pages[pages.length - 1] as any;
-  const opts = page?.options || {};
-  loadDetail(Number(opts.id || opts.instanceId || 0), opts.code || opts.shareCode || '');
-  timer = setInterval(() => { now.value = Date.now(); }, 1000);
+onLoad(options => {
+  const opts = options || {};
+  instanceId = Number(opts.id || opts.instanceId || 0);
+  shareCode = opts.code || opts.shareCode || '';
 });
+
+onShow(() => {
+  refresh();
+  let ticks = 0;
+  clearInterval(timer);
+  timer = setInterval(() => {
+    now.value = Date.now();
+    if (++ticks % 12 === 0 && instance.value?.status === 1) refresh();
+  }, 1000);
+});
+onHide(() => clearInterval(timer));
 
 onShareAppMessage(() => {
   const name = instance.value?.productName || '鲜果记拼团';
@@ -178,8 +201,10 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 .gb-detail {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--window-top, 0px));
+  box-sizing: border-box;
   padding: $space-3;
+  padding-bottom: calc(#{$space-3} + env(safe-area-inset-bottom));
   background: $color-bg-page;
   display: flex;
   flex-direction: column;
@@ -301,7 +326,7 @@ onUnmounted(() => {
   }
   .btn-primary { background: $color-primary; color: #fff; }
   .btn-share { background: $color-primary-bg; color: $color-primary; border: 2rpx solid rgba($color-primary, 0.3); }
-  .btn-secondary { background: $color-bg-page; color: $color-text-primary; }
+  .btn-secondary { background: #00654b; color: #fff; }
   .btn-disabled { background: $color-divider; color: #fff; }
 }
 </style>

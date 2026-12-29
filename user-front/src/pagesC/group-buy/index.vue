@@ -1,340 +1,153 @@
 <template>
-  <view class="group-buy-container">
-    <!-- Top Nav -->
-    <view class="header-nav">
-      <view class="left">
-        <svg-icon name="category" :size="40" color="#757575" @click="goBack" />
-        <text class="title">鲜果记</text>
+  <scroll-view scroll-y :show-scrollbar="false" class="zone" @scrolltolower="more">
+    <view class="hero">
+      <view class="hero-top">
+        <view class="title">一起拼鲜果</view>
+        <view class="mine" @tap="myGroups">我的拼团 ›</view>
       </view>
-      <svg-icon name="chat" :size="40" color="#757575" />
+      <view class="steps">支付开团　→　邀请好友　→　满员成团</view>
     </view>
-
-    <scroll-view scroll-y class="main-scroll">
-      <!-- Hero Banner -->
-      <view class="hero-section card no-padding overflow-hidden">
-        <view class="hero-content">
-          <text class="title">果园拼购更优惠</text>
-          <text class="desc">邀好友参团，低至五折起</text>
+    <view class="join">
+      <view class="join-label"><svg-icon name="line-team" :size="42" color="#00654b" />好友邀请你拼团？</view>
+      <view class="row">
+        <input class="code" v-model="shareCodeInput" placeholder="输入好友分享码" maxlength="11" confirm-type="go" @confirm="goShareDetail" />
+        <button class="lookup" :disabled="checking" @tap="goShareDetail">查看拼团</button>
+      </view>
+      <view class="error" v-if="codeError">{{ codeError }}</view>
+    </view>
+    <view class="section">正在拼团</view>
+    <view v-for="item in groupGoods" :key="item.id" class="group-card">
+      <view class="top" @tap="seeProduct(item)">
+        <view v-if="orchardImage(item.mainImage)" class="cover harvest" :style="orchardImage(item.mainImage)"></view>
+        <image v-else class="cover" mode="aspectFill" :src="resolveImageUrl(item.mainImage)" />
+        <view class="info">
+          <view class="name">{{ item.productName }}</view>
+          <view class="spec"><text>{{ item.groupSize }}人团</text>{{ item.specName }}</view>
+          <view class="price">¥{{ item.groupPrice }}<text v-if="Number(item.singlePrice)>Number(item.groupPrice)">单买 ¥{{ item.singlePrice }}</text></view>
         </view>
       </view>
-
-      <!-- Guide -->
-      <view class="guide-section card">
-        <view class="guide-item">
-          <view class="step-num">1</view>
-          <text class="label">选择心仪水果</text>
-        </view>
-        <view class="guide-item">
-          <view class="step-num">2</view>
-          <text class="label">支付开团/参团</text>
-        </view>
-        <view class="guide-item">
-          <view class="step-num">3</view>
-          <text class="label">成团快速发货</text>
-        </view>
+      <view class="row footer">
+        <view class="time">{{ item.totalJoinCount }} 人次参团<view>截止 {{ formatEndTime(item.endTime) }}</view></view>
+        <button class="launch" :disabled="!item.skuStock" @tap="launch(item)">{{ item.skuStock ? '去开团' : '已售罄' }}</button>
       </view>
-
-      <!-- Quick Join by Share Code -->
-      <view class="card share-input-card">
-        <text class="label">已有分享码？</text>
-        <view class="row">
-          <input v-model="shareCodeInput" class="input" placeholder="输入8位分享码" maxlength="12" />
-          <button class="action-btn" @tap="goShareDetail">查看</button>
-        </view>
-      </view>
-
-      <!-- Hot List -->
-      <view class="list-section">
-        <view class="section-header">
-          <text class="title">热门拼团</text>
-          <text class="more-btn">查看全部</text>
-        </view>
-
-        <view class="empty" v-if="!groupGoods.length">
-          <text>暂无在售拼团活动</text>
-        </view>
-
-        <view class="group-list">
-          <view v-for="item in groupGoods" :key="item.id" class="group-card card">
-            <image :src="resolveImageUrl(item.mainImage)" mode="aspectFill" class="goods-img" />
-            <view class="info">
-              <view class="top">
-                <text class="name">{{ item.productName }}</text>
-                <view class="tags">
-                  <text class="tag">{{ item.groupSize }}人团</text>
-                  <text class="sales">{{ item.totalJoinCount }} 人次参团 · 已成 {{ item.successCount }} 团</text>
-                </view>
-                <view class="activity-row" v-if="item.endTime">
-                  <countdown-flip :end-time="item.endTime" compact />
-                  <text class="time-value">截止 {{ formatEndTime(item.endTime) }}</text>
-                </view>
-              </view>
-              <view class="bottom">
-                <view class="price-box">
-                  <text class="price">¥{{ item.groupPrice }}</text>
-                  <text v-if="item.originalPrice != null" class="original">¥{{ item.originalPrice }}</text>
-                </view>
-                <button class="join-btn" @tap="goGroupDetail(item)">去开团</button>
-              </view>
-            </view>
-          </view>
-        </view>
-      </view>
-    </scroll-view>
-  </view>
+    </view>
+    <view v-if="loading" class="hint">正在加载拼团…</view>
+    <view v-else-if="failed" class="hint" @tap="load(page + 1)">活动加载失败，点击重试</view>
+    <view v-else-if="!groupGoods.length" class="empty">
+      <view class="fruit"></view>
+      <view class="empty-title">暂时没有进行中的活动</view>
+      <view class="hint">有分享码可以在上方查团，也可以先逛逛鲜果。</view>
+      <button class="browse" @tap="browse">去选购鲜果</button>
+    </view>
+    <view v-else-if="groupGoods.length < total" class="hint" @tap="more">加载更多</view>
+  </scroll-view>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import { promoApi } from '@/api/modules/promo';
-import { resolveImageUrl } from '@/utils/image';
+import {ref} from 'vue';
+import {onShow} from '@dcloudio/uni-app';
+import {promoApi} from '@/api/modules/promo';
+import {orchardImage} from '@/utils/orchard';
+import {resolveImageUrl} from '@/utils/image';
+import {openGroupOrders, startGroup} from '@/utils/group-buy';
+import {useUserStore} from '@/stores/user';
 import SvgIcon from '@/components/svg-icon.vue';
-import CountdownFlip from '@/components/countdown-flip.vue';
-import type { GroupBuyActivityVO } from '@/api/types/promo';
+import type {GroupBuyActivityVO} from '@/api/types/promo';
 
+const user = useUserStore();
 const groupGoods = ref<GroupBuyActivityVO[]>([]);
-const shareCodeInput = ref('');
+const page = ref(0), total = ref(0);
+const loading = ref(false), failed = ref(false);
+const shareCodeInput = ref(''), codeError = ref(''), checking = ref(false);
 
-onMounted(async () => {
-  try {
-    const data = await promoApi.groupBuyPage({ page: 1, size: 20 });
-    groupGoods.value = data.list;
-  } catch (e) {
-    console.warn('加载拼团活动失败', e);
+onShow(() => load(1));
+async function load(next: number) {
+  if (loading.value) return;
+  loading.value = true;
+  failed.value = false;
+  if (next === 1) {
+    page.value = 0;
+    groupGoods.value = [];
   }
-});
-
-function goBack() {
-  uni.navigateBack();
+  try {
+    const data = await promoApi.groupBuyPage({page:next, size:20});
+    groupGoods.value = groupGoods.value.concat(data.list);
+    total.value = data.list.length ? data.total : groupGoods.value.length;
+    page.value = next;
+  } catch {
+    failed.value = true;
+  } finally {
+    loading.value = false;
+  }
 }
-
-function goGroupDetail(item: GroupBuyActivityVO) {
-  uni.navigateTo({ url: `/pagesA/goods-detail/index?id=${item.productId}` });
+function more() {
+  if (!failed.value && groupGoods.value.length < total.value) load(page.value + 1);
 }
-
-function formatEndTime(t: string) {
-  const d = new Date(t.replace(' ', 'T'));
-  if (Number.isNaN(d.getTime())) return t;
-  return `${(d.getMonth() + 1).toString().padStart(2, '0')}/${d.getDate().toString().padStart(2, '0')} ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+function myGroups() {
+  if (user.isLogin) openGroupOrders();
+  else uni.navigateTo({url:'/pages/login/login?resume=groups'});
 }
-
+function browse() { uni.switchTab({url:'/pages/category/category'}); }
+function seeProduct(item: GroupBuyActivityVO) {
+  uni.navigateTo({url:'/pagesA/goods-detail/index?id='+item.productId+'&skuId='+item.skuId});
+}
+function launch(item: GroupBuyActivityVO) {
+  if (item.skuStock) startGroup(item.id, user.isLogin);
+}
+function formatEndTime(time:string) {
+  return time?.replace('T',' ').slice(0,16);
+}
 async function goShareDetail() {
+  if (checking.value) return;
   const code = shareCodeInput.value.trim().toUpperCase();
-  if (!code) {
-    uni.showToast({ title: '请输入分享码', icon: 'none' });
+  if (!/^[A-Z0-9]{8,11}$/.test(code)) {
+    codeError.value = '请检查分享码，需为 8 至 11 位字母或数字';
     return;
   }
+  checking.value = true;
+  codeError.value = '';
   try {
-    const inst = await promoApi.groupBuyByShareCode(code);
-    uni.navigateTo({ url: `/pagesC/group-buy/share?code=${code}` });
-  } catch (e) {
-    uni.showToast({ title: '分享码无效或已过期', icon: 'none' });
+    const instance = await promoApi.groupBuyByShareCode(code);
+    if (!instance?.id) throw new Error();
+    uni.navigateTo({url:'/pagesC/group-buy/share?code='+code});
+  } catch {
+    codeError.value = '暂时无法查到拼团，请核对分享码后重试';
+  } finally {
+    checking.value = false;
   }
 }
 </script>
 
 <style lang="scss" scoped>
-.group-buy-container {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background-color: $color-bg-page;
-}
-
-.header-nav {
-  background-color: #ffffff;
-  padding: $space-2 $space-4;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  z-index: 100;
-  border-bottom: 2rpx solid rgba($color-divider, 0.5);
-
-  .left {
-    display: flex;
-    align-items: center;
-    gap: $space-2;
-    .iconfont { font-size: 40rpx; color: $color-text-secondary; }
-    .title { font-size: $font-lg; font-weight: bold; color: $color-primary; }
-  }
-
-  .iconfont { font-size: 40rpx; color: $color-text-secondary; }
-}
-
-.main-scroll {
-  flex: 1;
-  overflow: hidden;
-  padding: $space-4;
-}
-
-.hero-section {
-  height: 352rpx;
-  position: relative;
-  margin-bottom: $space-4;
-
-  .hero-img { width: 100%; height: 100%; }
-  .hero-content {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to right, rgba(0,0,0,0.4), transparent);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding: 0 $space-4;
-    gap: 8rpx;
-
-    .title { font-size: 40rpx; color: #ffffff; font-weight: bold; }
-    .desc { font-size: $font-xs; color: rgba(255,255,255,0.9); }
-  }
-}
-
-.guide-section {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  text-align: center;
-  padding: $space-3 0;
-  margin-bottom: $space-5;
-
-  .guide-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: $space-1;
-
-    .step-num {
-      width: 48rpx;
-      height: 48rpx;
-      background-color: $color-primary-bg;
-      color: $color-primary;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 24rpx;
-      font-weight: bold;
-    }
-
-    .label { font-size: $font-xs; color: $color-text-primary; }
-  }
-}
-
-.list-section {
-  .section-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: $space-3;
-
-    .title { font-size: $font-base; font-weight: bold; }
-    .more-btn { font-size: $font-xs; color: $color-primary; }
-  }
-}
-
-.share-input-card {
-  margin-bottom: $space-4;
-  padding: $space-3;
-  display: flex;
-  flex-direction: column;
-  gap: $space-2;
-  .label { font-size: $font-xs; color: $color-text-secondary; }
-  .row { display: flex; gap: $space-2; align-items: center; }
-  .input {
-    flex: 1;
-    height: 64rpx;
-    padding: 0 $space-3;
-    border-radius: $radius-pill;
-    background: $color-bg-page;
-    font-size: $font-sm;
-    letter-spacing: 2rpx;
-    text-transform: uppercase;
-  }
-  .action-btn {
-    background: $color-primary;
-    color: #fff;
-    font-size: $font-xs;
-    padding: 0 $space-4;
-    height: 64rpx;
-    border-radius: $radius-pill;
-    display: flex;
-    align-items: center;
-    &::after { border: none; }
-  }
-}
-
-.empty {
-  text-align: center;
-  padding: $space-6 0;
-  color: $color-text-placeholder;
-  font-size: $font-xs;
-}
-
-.group-list {
-  display: flex;
-  flex-direction: column;
-  gap: $space-3;
-  padding-bottom: 80rpx;
-}
-
-.group-card {
-  display: flex;
-  gap: $space-3;
-  padding: $space-3;
-
-  .goods-img { width: 224rpx; height: 224rpx; border-radius: $radius-sm; background-color: $color-bg-page; }
-  
-  .info {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-
-    .top {
-      .name { font-size: $font-base; font-weight: bold; color: $color-text-primary; @include text-ellipsis; }
-      .tags {
-        display: flex;
-        align-items: center;
-        gap: $space-1;
-        margin-top: 8rpx;
-
-        .tag { font-size: 18rpx; color: $color-primary; background-color: $color-primary-bg; padding: 2rpx $space-1; border-radius: $radius-pill; }
-        .sales { font-size: 18rpx; color: $color-text-placeholder; }
-      }
-
-      .activity-row {
-        display: flex;
-        align-items: center;
-        gap: $space-2;
-        margin-top: 6rpx;
-
-        .time-value { font-size: 18rpx; color: $color-text-placeholder; }
-      }
-    }
-
-    .bottom {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-
-      .price-box {
-        display: flex;
-        align-items: baseline;
-        gap: 4rpx;
-        .price { font-size: $font-md; font-weight: bold; color: $color-primary; }
-        .original { font-size: $font-xs; color: $color-text-placeholder; text-decoration: line-through; }
-      }
-
-      .join-btn {
-        background-color: $color-primary;
-        color: #ffffff;
-        font-size: 24rpx;
-        padding: 0 $space-4;
-        height: 56rpx;
-        border-radius: $radius-pill;
-        display: flex;
-        align-items: center;
-        &::after { border: none; }
-      }
-    }
-  }
-}
+.zone {height:calc(100vh - var(--window-top, 0px));background:#f5f7f2;color:#153c31}
+.hero {background:linear-gradient(115deg,#064b3e,#157359);padding:48rpx 34rpx 82rpx;color:white}
+.hero-top,.row,.top,.join-label {display:flex;align-items:center;justify-content:space-between}
+.title {font-size:46rpx;font-weight:700;letter-spacing:1rpx}
+.mine {font-size:25rpx;background:#ffffff22;padding:14rpx 24rpx;border-radius:38rpx}
+.steps {font-size:25rpx;color:#e0f4df;margin-top:26rpx}
+.join,.group-card,.empty {padding:30rpx;border-radius:30rpx;background:white;margin:0 28rpx 24rpx}
+.join {position:relative;margin-top:-40rpx}
+.join-label {justify-content:flex-start;gap:12rpx;font-size:30rpx;font-weight:600;margin-bottom:20rpx}
+.row {gap:14rpx}
+.code {min-width:0;flex:1;font-size:27rpx;background:#f4f7f4;padding:0 22rpx;height:82rpx;border-radius:18rpx}
+button {border:none;margin:0;padding:0 28rpx;font-size:26rpx;font-weight:600;line-height:82rpx;background:#00654b;color:white;border-radius:20rpx}
+button:after {border:0}
+.error {color:#ad3c28;font-size:24rpx;margin-top:14rpx}
+.section {font-size:34rpx;font-weight:700;margin:36rpx 32rpx 22rpx}
+.cover {width:174rpx;height:174rpx;border-radius:20rpx;background:#f6f6f3}
+.harvest {display:flex;align-items:center;justify-content:center}
+.harvest:before {content:'';width:85%;height:85%;background:url('/static/orchard/fruit.webp') no-repeat;background-size:300% 200%;background-position:inherit}
+.info {flex:1;min-width:0;margin-left:26rpx}
+.name,.empty-title {font-size:31rpx;font-weight:600}
+.spec {font-size:25rpx;color:#60746a;margin:16rpx 0}
+.spec text {padding:5rpx 12rpx;margin-right:12rpx;background:#fff0ee;color:#b33321;border-radius:10rpx}
+.price {font-size:38rpx;font-weight:700;color:#bd3f24}
+.price text {font-weight:400;font-size:23rpx;margin-left:16rpx;color:#62756a}
+.footer {margin-top:22rpx;padding-top:22rpx;border-top:1rpx solid #ecf0ec}
+.time {line-height:1.6;font-size:23rpx;color:#567065}
+.launch,.browse {border-radius:44rpx;padding:0 42rpx}
+.empty {text-align:center;padding:50rpx 20rpx}
+.fruit {width:170rpx;height:170rpx;background:url('/static/orchard/fruit.webp') 50% 0/300% 200%;margin:0 auto 26rpx}
+.hint {text-align:center;font-size:25rpx;color:#64776f;padding:18rpx 0 30rpx}
+.browse {display:inline-block}
 </style>

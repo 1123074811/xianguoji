@@ -1,12 +1,12 @@
 <template>
   <view class="page-container">
     <view class="tabs">
-      <view class="tab-item" :class="{ active: currentTab === 0 }" @tap="currentTab = 0">可领取</view>
-      <view class="tab-item" :class="{ active: currentTab === 1 }" @tap="currentTab = 1">已领取</view>
-      <view class="tab-item" :class="{ active: currentTab === 2 }" @tap="currentTab = 2">已失效</view>
+      <view v-for="(name,index) in tabs" :key="name" class="tab-item"
+        :class="{ active: currentTab === index }" @tap="selectTab(index)">{{ name }}</view>
     </view>
-
-    <scroll-view scroll-y class="coupon-list" v-if="filteredCoupons.length > 0">
+    <view class="state" v-if="loading">正在加载优惠券…</view>
+    <view class="state" v-else-if="failed" @tap="loadCoupons">加载失败，点击重试</view>
+    <scroll-view scroll-y :show-scrollbar="false" class="coupon-list" v-else-if="filteredCoupons.length">
       <view class="coupon-card" v-for="coupon in filteredCoupons" :key="coupon.id" :class="{ 'is-disabled': currentTab === 2 }">
         <view class="coupon-left">
           <view class="amount-box">
@@ -19,27 +19,25 @@
           <text class="time">{{ coupon.time }}</text>
         </view>
         <view class="coupon-right">
-          <button v-if="currentTab === 0 && !coupon.claimed" class="action-btn" @tap="receiveCoupon(coupon)">领取</button>
-          <text v-else-if="currentTab === 0 && coupon.claimed" class="status-text claimed-text">已领取</text>
+          <button v-if="currentTab === 0" :disabled="receiving" class="action-btn" @tap="receiveCoupon(coupon)">领取</button>
           <button v-else-if="currentTab === 1" class="action-btn use-btn" @tap="useCoupon">去使用</button>
           <text v-else class="status-text">已失效</text>
         </view>
       </view>
     </scroll-view>
 
-    <wd-status-tip
-      v-else
-      image="search"
-      tip="暂无相关优惠券"
-      class="empty-box"
-    >
-      <wd-button size="small" @click="goShopping">去逛逛</wd-button>
-    </wd-status-tip>
+    <view v-else class="state">
+      <view>暂无{{ tabs[currentTab] }}的优惠券</view>
+      <button v-if="currentTab" class="action-btn" @tap="selectTab(0)">去领券</button>
+      <button v-else class="action-btn" @tap="useCoupon">去逛逛</button>
+    </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed } from 'vue';
+import { onLoad, onShow } from '@dcloudio/uni-app';
+import { useUserStore } from '@/stores/user';
 import { promoApi } from '@/api/modules/promo';
 import { couponLabel, couponCondition, couponValidity } from '@/utils/coupon';
 import type { CouponVO, UserCouponVO } from '@/api/types/promo';
@@ -51,7 +49,6 @@ type CouponItem = {
   condition: string;
   title: string;
   time: string;
-  status: number;
   claimed?: boolean;
 };
 
@@ -65,34 +62,54 @@ const filteredCoupons = computed(() => {
   return coupons.value;
 });
 
-onMounted(loadCoupons);
+const tabs = ['可领取', '已领取', '已失效'];
+const user = useUserStore();
+const loading = ref(true);
+const failed = ref(false);
+const receiving = ref(false);
+let requestId = 0;
 
-watch(currentTab, () => {
+onLoad(options => { currentTab.value = options?.tab === 'owned' ? 1 : 0; });
+onShow(() => {
+  if (!user.isLogin) currentTab.value = 0;
   loadCoupons();
 });
 
+function selectTab(index: number) {
+  if (index && !user.isLogin) return uni.navigateTo({url:'/pages/login/login'});
+  if (currentTab.value === index) return;
+  currentTab.value = index;
+  loadCoupons();
+}
+
 async function loadCoupons() {
+  const id = ++requestId;
+  loading.value = true;
+  failed.value = false;
   try {
-    if (currentTab.value === 0) {
-      const data = await promoApi.couponList();
-      coupons.value = data.map(mapCoupon);
-    } else {
-      const data = await promoApi.myCoupons({ status: currentTab.value === 1 ? 0 : currentTab.value });
-      coupons.value = data.map(mapUserCoupon);
-    }
-  } catch (e) {
-    console.warn('优惠券加载失败', e);
-    coupons.value = [];
+    const list = currentTab.value === 0
+      ? (await promoApi.couponList()).map(mapCoupon)
+      : (await promoApi.myCoupons({status: currentTab.value === 1 ? 0 : 2})).map(mapUserCoupon);
+    if (id === requestId) coupons.value = list;
+  } catch {
+    if (id === requestId) failed.value = true;
+  } finally {
+    if (id === requestId) loading.value = false;
   }
 }
 
 async function receiveCoupon(coupon: CouponItem) {
+  if (!user.isLogin) return uni.navigateTo({url:'/pages/login/login'});
+  if (receiving.value) return;
+  receiving.value = true;
   try {
     await promoApi.claimCoupon(coupon.couponId || coupon.id);
     uni.showToast({ title: '领取成功', icon: 'success' });
     await loadCoupons();
   } catch (e) {
     console.warn('领取优惠券失败', e);
+  } finally {
+    receiving.value = false;
   }
 }
 
@@ -104,7 +121,6 @@ function mapCoupon(coupon: CouponVO): CouponItem {
     condition: couponCondition(coupon),
     title: coupon.name,
     time: couponValidity(coupon),
-    status: 0,
     claimed: (coupon.userReceivedCount || 0) >= (coupon.perUserLimit || 1),
   };
 }
@@ -118,7 +134,6 @@ function mapUserCoupon(coupon: UserCouponVO): CouponItem {
     condition: couponCondition(c),
     title: c?.name || '',
     time: coupon.expireAt ? '有效期至' + coupon.expireAt.slice(0, 10) : '',
-    status: currentTab.value,
   };
 }
 
@@ -126,171 +141,29 @@ function useCoupon() {
   uni.switchTab({ url: '/pages/index/index' });
 }
 
-function goShopping() {
-  uni.switchTab({ url: '/pages/index/index' });
-}
 </script>
 
-<style lang="scss" scoped>
-.page-container {
-  min-height: 100vh;
-  background-color: $color-bg-page;
-  display: flex;
-  flex-direction: column;
-}
-
-.tabs {
-  display: flex;
-  background-color: #ffffff;
-  padding: 0 $space-4;
-  height: 88rpx;
-  align-items: center;
-  position: sticky;
-  top: 0;
-  z-index: 10;
-
-  .tab-item {
-    flex: 1;
-    text-align: center;
-    font-size: $font-base;
-    color: $color-text-secondary;
-    position: relative;
-    height: 100%;
-    line-height: 88rpx;
-
-    &.active {
-      color: $color-primary;
-      font-weight: $weight-semibold;
-
-      &::after {
-        content: '';
-        position: absolute;
-        bottom: 0;
-        left: 50%;
-        transform: translateX(-50%);
-        width: 40rpx;
-        height: 6rpx;
-        background-color: $color-primary;
-        border-radius: 3rpx;
-      }
-    }
-  }
-}
-
-.coupon-list {
-  flex: 1;
-  padding: $space-3;
-}
-
-.coupon-card {
-  display: flex;
-  background-color: #ffffff;
-  border-radius: $radius-md;
-  margin-bottom: $space-3;
-  overflow: hidden;
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.05);
-
-  &.is-disabled {
-    filter: grayscale(100%);
-    opacity: 0.6;
-  }
-
-  .coupon-left {
-    width: 200rpx;
-    background: linear-gradient(135deg, rgba($color-primary, 0.1) 0%, rgba($color-primary, 0.2) 100%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: $space-3;
-    color: $color-primary;
-
-    .amount-box {
-      display: flex;
-      align-items: baseline;
-
-      .currency {
-        font-size: $font-sm;
-        font-weight: bold;
-      }
-
-      .amount {
-        font-size: 60rpx;
-        font-weight: bold;
-        line-height: 1;
-      }
-    }
-
-    .condition {
-      font-size: $font-xs;
-      margin-top: $space-1;
-    }
-  }
-
-  .coupon-middle {
-    flex: 1;
-    padding: $space-3;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-
-    .title {
-      font-size: $font-base;
-      font-weight: $weight-medium;
-      color: $color-text-primary;
-      margin-bottom: $space-2;
-    }
-
-    .time {
-      font-size: $font-xs;
-      color: $color-text-secondary;
-    }
-  }
-
-  .coupon-right {
-    width: 140rpx;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding-right: $space-3;
-
-    .action-btn {
-      width: 120rpx;
-      height: 52rpx;
-      line-height: 52rpx;
-      background-color: $color-primary;
-      color: #ffffff;
-      font-size: $font-xs;
-      border-radius: 26rpx;
-      padding: 0;
-      margin: 0;
-
-      &::after {
-        border: none;
-      }
-
-      &.use-btn {
-        background-color: #ffffff;
-        color: $color-primary;
-        border: 2rpx solid $color-primary;
-        line-height: 48rpx;
-      }
-    }
-
-    .status-text {
-      font-size: $font-sm;
-      color: $color-text-secondary;
-
-      &.claimed-text {
-        font-size: $font-xs;
-        color: $color-primary;
-        opacity: 0.6;
-      }
-    }
-  }
-}
-
-.empty-box {
-  margin-top: 200rpx;
-}
+<style scoped>
+.page-container {height:calc(100vh - var(--window-top, 0px));display:flex;flex-direction:column;background:#f5f7f4;color:#17392f}
+.tabs,.coupon-card,.coupon-middle,.coupon-left {display:flex;align-items:center}
+.tabs {background:white;padding:0 28rpx;margin-bottom:12rpx}
+.tab-item {position:relative;flex:1;text-align:center;line-height:100rpx;font-size:28rpx;color:#65746f}
+.active {color:#00634b;font-weight:700}
+.active:after {content:'';position:absolute;bottom:8rpx;left:40%;width:20%;height:6rpx;border-radius:6rpx;background:#00634b}
+.coupon-list {flex:1;min-height:0;padding-bottom:env(safe-area-inset-bottom)}
+.coupon-card {margin:22rpx 30rpx;background:white;border-radius:28rpx;overflow:hidden}
+.coupon-left {position:relative;width:206rpx;background:linear-gradient(120deg,#fff2de,#ffe2d2);color:#b74015;min-height:194rpx;flex-direction:column;justify-content:center;align-self:stretch}
+.coupon-left:before,.coupon-left:after {content:'';position:absolute;right:-12rpx;top:-12rpx;width:24rpx;height:24rpx;background:#f5f7f4;border-radius:50%}
+.coupon-left:after {top:auto;bottom:-12rpx}
+.amount {font:700 45rpx Arial}
+.condition,.time {font-size:22rpx;margin-top:10rpx}
+.time,.state,.status-text {color:#687a72}
+.coupon-middle {flex:1;flex-direction:column;align-items:flex-start;min-width:0;padding:20rpx 18rpx 20rpx 26rpx;word-break:break-all}
+.title {font-size:28rpx;font-weight:600}
+.coupon-right {padding-right:22rpx;font-size:24rpx}
+.action-btn {width:128rpx;line-height:68rpx;background:#c84315;color:white;font-weight:600;font-size:24rpx;border-radius:60rpx;padding:0}
+.use-btn,.state .action-btn {background:#00634b}
+.is-disabled {filter:grayscale(1)}
+.state {padding:160rpx 0;text-align:center;font-size:28rpx}
+.state .action-btn {margin-top:36rpx;width:180rpx}
 </style>

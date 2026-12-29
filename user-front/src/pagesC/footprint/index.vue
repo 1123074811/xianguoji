@@ -9,7 +9,7 @@
       <view class="date-group" v-for="(group, index) in footprintGroups" :key="index">
         <view class="date-header">{{ group.date }}</view>
         <view class="goods-grid">
-          <goods-card v-for="goods in group.items" :key="goods.id" :goods="goods" />
+          <goods-card @quick="quickId = $event" v-for="goods in group.items" :key="goods.id" :goods="goods" />
         </view>
       </view>
     </scroll-view>
@@ -22,12 +22,15 @@
     >
       <wd-button size="small" @click="goShopping">去逛逛</wd-button>
     </wd-status-tip>
+    <quick-cart v-if="quickId" :product-id="quickId" @close="quickId = 0" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import GoodsCard from '@/components/goods-card.vue';
+import QuickCart from '@/components/quick-cart.vue';
+const quickId = ref(0);
 import { userApi } from '@/api/modules/user';
 import type { ProductVO } from '@/api/types/catalog';
 

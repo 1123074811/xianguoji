@@ -34,10 +34,12 @@ export interface PreviewPickupPointVO {
   address: string;
 }
 export interface OrderSubmitDto {
+  expectedAmount?: OrderPreviewVO['payAmount'];
   addressId?: number;
   pickupPointId?: number;
   deliveryType: 1 | 2;
   deliveryTime?: string;
+  directBuy?: {skuId:number; quantity:number};
   cartItemIds?: number[];
   userCouponId?: number;
   userRemark?: string;
@@ -46,6 +48,16 @@ export interface OrderSubmitDto {
   groupBuyInstanceId?: number;
 }
 export interface OrderVO {
+  afterSales?:{refundNo:string;amount:number;status:number;reason:string;rejectReason?:string}[];
+  replacements?:{id:number;kind:string;state:string;quantity:number;reason:string;reply?:string}[];
+  courierName?:string;
+  courierPhone?:string;
+  delivery?:{eta?:string;proof?:string;signedBy?:string;signedAt?:string};
+  refundNo?:string;
+  refundAmount?:string;
+  refundStatus?:number;
+  refundReason?:string;
+  rejectReason?:string;
   id: number;
   orderNo: string;
   status: number;
@@ -56,7 +68,9 @@ export interface OrderVO {
   consignee?: string;
   consigneePhone?: string;
   consigneeAddress?: string;
+  updates?: {note:string;time:string;requested:boolean}[];
   pickupCode?: string;
+  pickupPoint?: PreviewPickupPointVO;
   goodsAmount: string;
   couponAmount: string;
   discountAmount: string;
@@ -73,6 +87,7 @@ export interface OrderVO {
   items: OrderItemVO[];
 }
 export interface OrderItemVO {
+  availableQuantity?: number;
   id: number;
   productId: number;
   skuId: number;
@@ -99,6 +114,8 @@ export interface RefundVO {
   createdAt: string;
 }
 export interface RefundSubmitDto {
+  orderItemId?:number;
+  quantity?:number;
   type: 1 | 2;
   orderNo: string;
   reason: string;

@@ -26,6 +26,9 @@ export interface GroupBuyActivityVO {
   id: number;
   productId: number;
   skuId: number;
+  specName: string;
+  skuStock: number;
+  singlePrice: string;
   productName: string;
   mainImage: string;
   groupPrice: string;

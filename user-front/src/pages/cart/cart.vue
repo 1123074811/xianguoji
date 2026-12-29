@@ -11,7 +11,7 @@
 
     <scroll-view scroll-y class="main-scroll">
       <view class="cart-header">
-        <text class="title">购物车</text>
+        <text class="title">购物袋</text>
         <text class="manage-btn" @tap="toggleManage">{{ isManaging ? '完成' : '管理' }}</text>
       </view>
 
@@ -39,6 +39,7 @@
             <view class="top">
               <text class="name">{{ item.productName }}</text>
               <text class="specs">{{ item.specName }}</text>
+              <text v-if="warning(item)" style="color:#bb4625;font-size:22rpx" @tap="acknowledge(item)">{{warning(item)}}</text>
             </view>
             <view class="bottom">
               <text class="price">¥{{ item.price }}</text>
@@ -104,11 +105,26 @@ import CustomTabBar from '@/components/custom-tab-bar.vue';
 
 const cartStore = useCartStore();
 const userStore = useUserStore();
+const prior=ref<Record<number,number>>({});
+const cache=()=> 'cart-prices-'+userStore.userInfo?.id;
+function warning(item:any){
+ if(item.productStatus!==1)return '已下架，请移除';
+ if(!item.stock)return '已售罄，请移除';
+ if(item.quantity>item.stock)return '库存仅剩 '+item.stock+' 件';
+ if(prior.value[item.skuId]!=null&&prior.value[item.skuId]!==Number(item.price))return '价格已变，点击确认 ¥'+item.price;
+ return '';
+}
+function acknowledge(item:any){
+ prior.value[item.skuId]=Number(item.price);uni.setStorageSync(cache(),prior.value);
+}
 const isManaging = ref(false);
 
 onShow(async () => {
   if (userStore.isLogin) {
     await cartStore.refreshList();
+    prior.value=uni.getStorageSync(cache())||{};
+    for(const item of cartStore.items)if(prior.value[item.skuId]==null)prior.value[item.skuId]=Number(item.price);
+    uni.setStorageSync(cache(),prior.value);
   }
 });
 
@@ -162,6 +178,8 @@ async function handleIncrease(item: any) {
 async function handleSubmit() {
   if (isManaging.value) {
     const selected = cartStore.selectedItems;
+    const problem=selected.find(warning);
+    if(problem)return uni.showToast({title:warning(problem),icon:'none'});
     if (selected.length === 0) {
       uni.showToast({ title: '请选择要删除的商品', icon: 'none' });
       return;
@@ -180,6 +198,8 @@ async function handleSubmit() {
     });
   } else {
     const selected = cartStore.selectedItems;
+    const problem=selected.find(warning);
+    if(problem)return uni.showToast({title:warning(problem),icon:'none'});
     if (selected.length === 0) {
       uni.showToast({ title: '请选择要结算的商品', icon: 'none' });
       return;

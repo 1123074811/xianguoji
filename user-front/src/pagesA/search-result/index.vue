@@ -25,7 +25,7 @@
 
     <scroll-view scroll-y class="result-list" v-if="results.length > 0">
       <view class="goods-grid">
-        <goods-card v-for="goods in sortedResults" :key="goods.id" :goods="goods" />
+        <goods-card @quick="quickId = $event" v-for="goods in sortedResults" :key="goods.id" :goods="goods" />
       </view>
     </scroll-view>
 
@@ -37,6 +37,7 @@
     >
       <wd-button size="small" @click="goBack">重新搜索</wd-button>
     </wd-status-tip>
+    <quick-cart v-if="quickId" :product-id="quickId" @close="quickId = 0" />
   </view>
 </template>
 
@@ -44,6 +45,8 @@
 import { ref, computed } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import GoodsCard from '@/components/goods-card.vue';
+import QuickCart from '@/components/quick-cart.vue';
+const quickId = ref(0);
 import SvgIcon from '@/components/svg-icon.vue';
 import { catalogApi } from '@/api/modules/catalog';
 import type { ProductVO } from '@/api/types/catalog';
