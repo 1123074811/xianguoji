@@ -17,4 +17,5 @@ public class DeliverySettingVO {
     private BigDecimal baseFee;
     private BigDecimal freeAmount;
     private Object timeSlots;
+    private java.util.List<String> availableSlots;
 }

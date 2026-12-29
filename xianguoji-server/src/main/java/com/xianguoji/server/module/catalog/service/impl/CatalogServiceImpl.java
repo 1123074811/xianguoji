@@ -176,7 +176,7 @@ public class CatalogServiceImpl implements CatalogService {
                 .categoryId(product.getCategoryId())
                 .mainImage(product.getMainImage())
                 .videoUrl(product.getVideoUrl())
-                .description(product.getDescription())
+                .description(com.xianguoji.server.common.security.RichTextSanitizer.clean(product.getDescription()))
                 .minPrice(product.getMinPrice())
                 .maxPrice(product.getMaxPrice())
                 .totalStock(product.getTotalStock())

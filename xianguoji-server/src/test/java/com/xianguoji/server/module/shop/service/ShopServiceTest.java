@@ -128,7 +128,7 @@ class ShopServiceTest extends AbstractServiceTest {
         void getDeliverySetting_shouldReturnSetting_success() {
             // Arrange
             DeliverySetting setting = createDeliverySetting(1, new BigDecimal("50"), new BigDecimal("5"), new BigDecimal("100"));
-            when(deliverySettingMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(setting);
+            when(deliverySettingMapper.selectById(1)).thenReturn(setting);
 
             // Act
             DeliverySettingVO result = shopService.getDeliverySetting();
@@ -143,7 +143,7 @@ class ShopServiceTest extends AbstractServiceTest {
         @DisplayName("TC-UT-SHOP-006: Should throw exception when delivery setting not found")
         void getDeliverySetting_shouldThrowException_whenSettingNotFound() {
             // Arrange
-            when(deliverySettingMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
+            when(deliverySettingMapper.selectById(1)).thenReturn(null);
 
             // Act & Assert
             BizException exception = assertThrows(BizException.class, () -> {

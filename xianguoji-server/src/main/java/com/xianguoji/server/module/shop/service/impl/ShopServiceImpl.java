@@ -1,5 +1,6 @@
 package com.xianguoji.server.module.shop.service.impl;
 
+import com.xianguoji.server.module.shop.service.DeliveryWindows;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.xianguoji.server.common.exception.BizException;
 import com.xianguoji.server.common.result.ResultCode;
@@ -66,13 +67,14 @@ public class ShopServiceImpl implements ShopService {
 
     @Override
     public DeliverySettingVO getDeliverySetting() {
-        DeliverySetting ds = deliverySettingMapper.selectOne(new LambdaQueryWrapper<DeliverySetting>().last("LIMIT 1"));
+        DeliverySetting ds = deliverySettingMapper.selectById(1);
         if (ds == null) throw new BizException(ResultCode.NOT_FOUND, "配送设置不存在");
         return DeliverySettingVO.builder()
                 .minOrderAmount(ds.getMinOrderAmount())
                 .baseFee(ds.getBaseFee())
                 .freeAmount(ds.getFreeAmount())
                 .timeSlots(ds.getTimeSlots())
+                .availableSlots(DeliveryWindows.available(ds))
                 .build();
     }
 }

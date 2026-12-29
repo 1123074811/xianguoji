@@ -16,8 +16,14 @@ public class DeliverySetting {
 
     @TableId(type = IdType.AUTO)
     private Integer id;
+    @jakarta.validation.constraints.PositiveOrZero
+    @jakarta.validation.constraints.Digits(integer=8,fraction=2)
     private BigDecimal minOrderAmount;
+    @jakarta.validation.constraints.PositiveOrZero
+    @jakarta.validation.constraints.Digits(integer=8,fraction=2)
     private BigDecimal baseFee;
+    @jakarta.validation.constraints.PositiveOrZero
+    @jakarta.validation.constraints.Digits(integer=8,fraction=2)
     private BigDecimal freeAmount;
     @TableField(typeHandler = JacksonTypeHandler.class)
     private Object timeSlots;
