@@ -27,6 +27,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ReviewServiceImpl implements ReviewService {
 
+    private final org.springframework.jdbc.core.JdbcTemplate db;
     private final ReviewMapper reviewMapper;
     private final OrderItemMapper orderItemMapper;
     private final UserMapper userMapper;
@@ -138,6 +139,15 @@ public class ReviewServiceImpl implements ReviewService {
                 userMapper.selectList(new LambdaQueryWrapper<User>().select(User::getId, User::getNickname, User::getAvatar)
                         .in(User::getId, ids)).stream().collect(java.util.stream.Collectors.toMap(User::getId, u -> u));
         var rows = result.getRecords().stream().map(r -> toReviewVO(r, users.get(r.getUserId()))).toList();
+        if (!rows.isEmpty()) {
+            var followups = new java.util.HashMap<Long,String>();
+            String marks = String.join(",", java.util.Collections.nCopies(rows.size(), "?"));
+            db.query("SELECT review_id,body FROM review_followup WHERE review_id IN ("+marks+")",
+                    (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                        followups.put(rs.getLong(1), rs.getString(2));
+                    }, rows.stream().map(ReviewVO::getId).toArray());
+            rows.forEach(v -> v.setFollowup(followups.get(v.getId())));
+        }
         return new PageVO<>(result.getTotal(), rows, page, size);
     }
 

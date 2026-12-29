@@ -23,6 +23,7 @@ public class ReviewVO {
     private Integer valueRating;
     private Integer packageRating;
     private String content;
+    private String followup;
     private List<String> images;
     private Integer isAnonymous;
     private String merchantReply;

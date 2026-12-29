@@ -36,6 +36,16 @@ import static org.mockito.Mockito.*;
  */
 @DisplayName("Review Service Unit Tests")
 class ReviewServiceTest extends AbstractServiceTest {
+    @Mock
+    private org.springframework.jdbc.core.JdbcTemplate db;
+
+    @org.junit.jupiter.api.BeforeAll
+    static void prepareUserMetadata() {
+        var config = new com.baomidou.mybatisplus.core.MybatisConfiguration();
+        var assistant = new org.apache.ibatis.builder.MapperBuilderAssistant(config, "review-test");
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, User.class);
+    }
+
 
     @Mock
     private ReviewMapper reviewMapper;
