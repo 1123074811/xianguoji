@@ -1,5 +1,6 @@
 package com.xianguoji.server.module.promo.service.impl;
 
+import com.xianguoji.server.module.shop.service.DeliveryWindows;
 import com.xianguoji.server.common.config.DemoMode;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -43,6 +44,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.security.SecureRandom;
@@ -59,6 +62,8 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     private static final String SHARE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom RNG = new SecureRandom();
 
+    private final com.xianguoji.server.module.catalog.service.Inventory inventory;
+    private final com.xianguoji.server.module.shop.mapper.ShopMapper shopMapper;
     private final DemoMode demoMode;
     private final GroupBuyActivityMapper activityMapper;
     private final GroupBuyInstanceMapper instanceMapper;
@@ -71,6 +76,8 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     private final ProductSkuMapper skuMapper;
     private final UserMapper userMapper;
     private final UserAddressMapper addressMapper;
+    private final com.xianguoji.server.module.shop.mapper.DeliverySettingMapper deliverySettingMapper;
+    private final com.xianguoji.server.module.shop.mapper.PickupPointMapper pickupPointMapper;
     private final StockRedisHelper stockRedisHelper;
     private final WsNotificationService wsNotificationService;
 
@@ -89,7 +96,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     private LambdaQueryWrapper<GroupBuyActivity> currentActivities() {
         var now = LocalDateTime.now();
         return new LambdaQueryWrapper<GroupBuyActivity>().eq(GroupBuyActivity::getStatus, 1)
-                .le(GroupBuyActivity::getStartTime, now).ge(GroupBuyActivity::getEndTime, now);
+                .le(GroupBuyActivity::getStartTime, now).gt(GroupBuyActivity::getEndTime, now);
     }
 
     private PageVO<GroupBuyActivityVO> activityPage(int page, int size, LambdaQueryWrapper<GroupBuyActivity> filter) {
@@ -102,26 +109,8 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long launch(Long uid, GroupBuyLaunchDto dto) {
-        GroupBuyActivity activity = activityMapper.selectById(dto.getActivityId());
-        if (activity == null || activity.getStatus() != 1) {
-            throw new BizException(ResultCode.GROUP_BUY_ENDED, "拼团活动不存在或已结束");
-        }
-        if (activity.getEndTime().isBefore(LocalDateTime.now())) {
-            throw new BizException(ResultCode.GROUP_BUY_ENDED, "拼团活动已结束");
-        }
-
-        ProductSku sku = resolveActivitySku(activity);
-        if (!stockRedisHelper.reserve(activity.getSkuId(), 1)) {
-            throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
-        }
-
-        int rows = skuMapper.update(null, new LambdaUpdateWrapper<ProductSku>()
-                .eq(ProductSku::getId, activity.getSkuId())
-                .ge(ProductSku::getStock, 1)
-                .setSql("stock = stock - 1, sales = sales + 1"));
-        if (rows == 0) {
-            throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
-        }
+        GroupBuyActivity activity = active(dto.getActivityId());
+        reserve(activity);
 
         GroupBuyInstance instance = new GroupBuyInstance();
         instance.setActivityId(activity.getId());
@@ -129,7 +118,8 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         instance.setCurrentSize(1);
         instance.setTargetSize(activity.getGroupSize());
         instance.setStatus(1);
-        instance.setExpireAt(LocalDateTime.now().plusHours(activity.getValidHours()));
+        LocalDateTime expires = LocalDateTime.now().plusHours(activity.getValidHours());
+        instance.setExpireAt(expires.isBefore(activity.getEndTime()) ? expires : activity.getEndTime());
         instance.setShareCode(generateUniqueShareCode());
         instanceMapper.insert(instance);
 
@@ -147,27 +137,18 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         activity.setTotalJoinCount(activity.getTotalJoinCount() + 1);
         activityMapper.updateById(activity);
 
-        // WS通知商家
-        Product product = productMapper.selectById(activity.getProductId());
-        String pname = product != null ? product.getName() : ("#" + activity.getProductId());
-        try {
-            wsNotificationService.notifyGroupBuyEvent("LAUNCH", instance.getId(), pname,
-                    instance.getCurrentSize(), instance.getTargetSize());
-        } catch (RuntimeException e) {
-            log.warn("拼团开团通知推送失败 instanceId={}", instance.getId(), e);
-        }
-
+        notifyGroup("LAUNCH", instance, 1);
         return instance.getId();
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long join(Long uid, Long instanceId, GroupBuyJoinDto dto) {
-        GroupBuyInstance instance = instanceMapper.selectById(instanceId);
+        GroupBuyInstance instance = lockGroup(instanceId);
         if (instance == null || instance.getStatus() != 1) {
             throw new BizException(ResultCode.GROUP_BUY_ENDED, "拼团不存在或已结束");
         }
-        if (instance.getExpireAt().isBefore(LocalDateTime.now())) {
+        if (!LocalDateTime.now().isBefore(instance.getExpireAt())) {
             throw new BizException(ResultCode.GROUP_BUY_ENDED, "拼团已过期");
         }
         if (instance.getLeaderId().equals(uid)) {
@@ -180,20 +161,8 @@ public class GroupBuyServiceImpl implements GroupBuyService {
                         .eq(GroupBuyParticipant::getUserId, uid));
         if (existing > 0) throw new BizException(ResultCode.CONFLICT, "已参团");
 
-        GroupBuyActivity activity = activityMapper.selectById(instance.getActivityId());
-        resolveActivitySku(activity);
-
-        if (!stockRedisHelper.reserve(activity.getSkuId(), 1)) {
-            throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
-        }
-
-        int stockRows = skuMapper.update(null, new LambdaUpdateWrapper<ProductSku>()
-                .eq(ProductSku::getId, activity.getSkuId())
-                .ge(ProductSku::getStock, 1)
-                .setSql("stock = stock - 1, sales = sales + 1"));
-        if (stockRows == 0) {
-            throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
-        }
+        GroupBuyActivity activity = active(instance.getActivityId());
+        reserve(activity);
 
         GroupBuyParticipant participant = new GroupBuyParticipant();
         participant.setInstanceId(instanceId);
@@ -211,21 +180,6 @@ public class GroupBuyServiceImpl implements GroupBuyService {
             throw new BizException(ResultCode.GROUP_BUY_ENDED, "拼团已满或已结束");
         }
 
-        GroupBuyInstance fresh = instanceMapper.selectById(instanceId);
-        boolean justSucceeded = false;
-        if (fresh.getCurrentSize().equals(fresh.getTargetSize())) {
-            int settleRows = instanceMapper.update(null, new LambdaUpdateWrapper<GroupBuyInstance>()
-                    .eq(GroupBuyInstance::getId, instanceId)
-                    .eq(GroupBuyInstance::getStatus, 1)
-                    .set(GroupBuyInstance::getStatus, 2)
-                    .set(GroupBuyInstance::getSuccessAt, LocalDateTime.now()));
-            if (settleRows > 0) {
-                justSucceeded = true;
-                activity.setSuccessCount(activity.getSuccessCount() + 1);
-                activityMapper.updateById(activity);
-            }
-        }
-
         String orderNo = createGroupBuyOrder(uid, activity, instanceId, dto);
         participant.setOrderId(getOrderId(orderNo));
         participantMapper.updateById(participant);
@@ -233,16 +187,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         activity.setTotalJoinCount(activity.getTotalJoinCount() + 1);
         activityMapper.updateById(activity);
 
-        // WS推送
-        Product product = productMapper.selectById(activity.getProductId());
-        String pname = product != null ? product.getName() : ("#" + activity.getProductId());
-        try {
-            wsNotificationService.notifyGroupBuyEvent(justSucceeded ? "SUCCESS" : "JOIN",
-                    instanceId, pname, fresh.getCurrentSize(), fresh.getTargetSize());
-        } catch (RuntimeException e) {
-            log.warn("拼团参团通知推送失败 instanceId={}", instanceId, e);
-        }
-
+        notifyGroup("JOIN", instance, instance.getCurrentSize()+1);
         return instanceId;
     }
 
@@ -313,7 +258,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
             String pname = product != null ? product.getName() : ("#" + activity.getProductId());
             try {
                 wsNotificationService.notifyMarketing("拼团活动已到期",
-                        "「" + pname + "」拼团活动已到期自动关闭，进行中的团不受影响",
+                        "「" + pname + "」拼团活动已到期自动关闭，未成团的订单将自动取消或退款",
                         "/campaign");
             } catch (RuntimeException e) {
                 log.warn("拼团活动到期通知推送失败 activityId={}", activity.getId(), e);
@@ -326,7 +271,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
      */
     private void handleInstanceFailure(GroupBuyInstance inst) {
         List<Order> orders = orderMapper.selectList(
-                new LambdaQueryWrapper<Order>().eq(Order::getGroupBuyInstanceId, inst.getId()));
+                new LambdaQueryWrapper<Order>().eq(Order::getGroupBuyInstanceId, inst.getId()).last("FOR UPDATE"));
 
         for (Order candidate : orders) {
             Order order = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
@@ -375,6 +320,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
                 if (existing) refundMapper.updateById(refund); else refundMapper.insert(refund);
             }
 
+            statusLogMapper.notifyBuyer(order.getId(), "拼团已结束", reason);
             statusLogMapper.insert(new OrderStatusLog() {{
                 setOrderId(order.getId());
                 setFromStatus(st);
@@ -391,28 +337,31 @@ public class GroupBuyServiceImpl implements GroupBuyService {
                         .setSql("stock = stock + " + oi.getQuantity()
                                 + ", sales = GREATEST(sales - " + oi.getQuantity() + ", 0)"));
                 stockRedisHelper.restoreAfterCommit(oi.getSkuId(), oi.getQuantity());
-                Product product = new Product();
-                product.setId(oi.getProductId());
-                product.setTotalStock(skuMapper.selectTotalStock(oi.getProductId()));
-                productMapper.updateById(product);
+                inventory.record(oi.getSkuId(),oi.getQuantity(),"release");
             }
         }
 
+        instanceMapper.update(null,new LambdaUpdateWrapper<GroupBuyInstance>()
+                .eq(GroupBuyInstance::getId,inst.getId()).set(GroupBuyInstance::getCurrentSize,0));
+        participantMapper.delete(new LambdaQueryWrapper<GroupBuyParticipant>().eq(GroupBuyParticipant::getInstanceId,inst.getId()));
         log.info("拼团实例{}失败，已处理 {} 笔关联订单", inst.getId(), orders.size());
 
-        // WS 通知商家
-        try {
-            GroupBuyActivity activity = activityMapper.selectById(inst.getActivityId());
-            String pname = "#" + inst.getActivityId();
-            if (activity != null) {
-                Product product = productMapper.selectById(activity.getProductId());
-                if (product != null) pname = product.getName();
+        notifyGroup("FAIL", inst, 0);
+    }
+
+    private void notifyGroup(String event, GroupBuyInstance group, int size) {
+        var activity = activityMapper.selectById(group.getActivityId());
+        var product = activity == null ? null : productMapper.selectById(activity.getProductId());
+        String name = product == null ? "#" + group.getActivityId() : product.getName();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                try {
+                    wsNotificationService.notifyGroupBuyEvent(event, group.getId(), name, size, group.getTargetSize());
+                } catch (RuntimeException ex) {
+                    log.warn("拼团通知推送失败 instanceId={}", group.getId(), ex);
+                }
             }
-            wsNotificationService.notifyGroupBuyEvent("FAIL", inst.getId(), pname,
-                    inst.getCurrentSize(), inst.getTargetSize());
-        } catch (RuntimeException e) {
-            log.warn("拼团失败通知推送失败 instanceId={}", inst.getId(), e);
-        }
+        });
     }
 
     @Override
@@ -493,24 +442,27 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     private String createGroupBuyOrder(Long uid, GroupBuyActivity activity, Long instanceId,
                                         GroupBuyLaunchDto dto) {
         return persistGroupBuyOrder(uid, activity, instanceId, dto.getDeliveryType(), dto.getDeliveryTime(),
-                dto.getAddressId(), dto.getPickupPointId(), dto.getPayMethod(), dto.getUserRemark(), "拼团下单");
+                dto.getAddressId(), dto.getPickupPointId(), dto.getPayMethod(), dto.getUserRemark(), dto.getExpectedAmount(), "拼团下单");
     }
 
     private String createGroupBuyOrder(Long uid, GroupBuyActivity activity, Long instanceId,
                                         GroupBuyJoinDto dto) {
         return persistGroupBuyOrder(uid, activity, instanceId, dto.getDeliveryType(), dto.getDeliveryTime(),
-                dto.getAddressId(), dto.getPickupPointId(), dto.getPayMethod(), dto.getUserRemark(), "参团下单");
+                dto.getAddressId(), dto.getPickupPointId(), dto.getPayMethod(), dto.getUserRemark(), dto.getExpectedAmount(), "参团下单");
     }
 
     private String persistGroupBuyOrder(Long uid, GroupBuyActivity activity, Long instanceId,
                                         Integer deliveryType, String deliveryTime, Long addressId,
                                         Long pickupPointId, String payMethod, String userRemark,
-                                        String logRemark) {
+                                        BigDecimal expected, String logRemark) {
         Product product = productMapper.selectById(activity.getProductId());
         ProductSku sku = resolveActivitySku(activity);
 
         String orderNo = OrderNoUtil.gen();
-        BigDecimal payAmount = activity.getGroupPrice();
+        BigDecimal fee = fee(activity,deliveryType==null?1:deliveryType);
+        BigDecimal payAmount = activity.getGroupPrice().add(fee);
+        if (expected!=null && expected.compareTo(payAmount)!=0)
+            throw new BizException(ResultCode.CONFLICT,"拼团价格或配送费已变化，请重新确认");
 
         Order order = new Order();
         order.setOrderNo(orderNo);
@@ -518,21 +470,27 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         order.setStatus(OrderStatus.PENDING_PAY.getCode());
         order.setPayStatus(0);
         order.setDeliveryType(deliveryType != null ? deliveryType : 1);
-        order.setDeliveryTime(deliveryTime);
         order.setGoodsAmount(activity.getGroupPrice());
+        order.setDeliveryFee(fee);
         order.setPayAmount(payAmount);
         order.setGroupBuyInstanceId(instanceId);
         order.setPayMethod(payMethod);
         order.setUserRemark(userRemark);
 
         if (order.getDeliveryType() == 2) {
+            var point = pickupPointId == null ? null : pickupPointMapper.selectById(pickupPointId);
+            if (point == null || !Integer.valueOf(1).equals(point.getStatus()))
+                throw new BizException(ResultCode.BIZ_ERROR, "自提点不可用");
             order.setPickupPointId(pickupPointId);
             order.setPickupCode(PickupCodeUtil.gen());
-        } else if (addressId != null) {
+        } else {
+            if (order.getDeliveryType() != 1 || addressId == null)
+                throw new BizException(ResultCode.PARAM_ERROR, "请选择配送方式和收货地址");
             UserAddress addr = addressMapper.selectById(addressId);
             if (addr == null || !uid.equals(addr.getUserId())) {
                 throw new BizException(ResultCode.NOT_FOUND, "收货地址不存在");
             }
+            order.setDeliveryTime(DeliveryWindows.validate(deliverySettingMapper.selectById(1), addr, deliveryTime));
             order.setAddressId(addr.getId());
             order.setConsignee(addr.getConsignee());
             order.setConsigneePhone(addr.getPhone());
@@ -571,21 +529,97 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         return o != null ? o.getId() : null;
     }
 
-    private ProductSku resolveActivitySku(GroupBuyActivity activity) {
-        if (activity == null) throw new BizException(ResultCode.GROUP_BUY_ENDED, "拼团活动不存在或已结束");
-        ProductSku sku = activity.getSkuId() == null ? null : skuMapper.selectById(activity.getSkuId());
-        if (sku != null && sku.getStatus() != null && sku.getStatus() == 1) return sku;
+    private GroupBuyActivity active(Long id) {
+        GroupBuyActivity a = activityMapper.selectOne(new LambdaQueryWrapper<GroupBuyActivity>()
+                .eq(GroupBuyActivity::getId,id).last("FOR UPDATE"));
+        LocalDateTime now = LocalDateTime.now();
+        if (a==null || a.getStatus()!=1 || now.isBefore(a.getStartTime()) || !now.isBefore(a.getEndTime()))
+            throw new BizException(ResultCode.GROUP_BUY_ENDED,"拼团不在活动时间内");
+        var shop = shopMapper.selectById(1);
+        if (shop==null || !Integer.valueOf(1).equals(shop.getIsOpen())) throw new BizException(ResultCode.SHOP_CLOSED);
+        return a;
+    }
 
-        sku = skuMapper.selectOne(new LambdaQueryWrapper<ProductSku>()
-                .eq(ProductSku::getProductId, activity.getProductId())
-                .eq(ProductSku::getStatus, 1)
-                .orderByDesc(ProductSku::getIsDefault)
-                .orderByAsc(ProductSku::getId)
-                .last("LIMIT 1"));
-        if (sku == null) throw new BizException(ResultCode.NOT_FOUND, "SKU不存在");
-        activity.setSkuId(sku.getId());
-        activityMapper.updateById(activity);
+    private ProductSku resolveActivitySku(GroupBuyActivity a) {
+        ProductSku sku=skuMapper.selectById(a.getSkuId());
+        if (sku==null || !Integer.valueOf(1).equals(sku.getStatus()) || !a.getProductId().equals(sku.getProductId()))
+            throw new BizException(ResultCode.NOT_FOUND,"拼团规格已下架");
         return sku;
+    }
+
+    private void reserve(GroupBuyActivity a) {
+        ProductSku sku=resolveActivitySku(a);
+        if (!stockRedisHelper.reserve(sku.getId(),1) ||
+                skuMapper.update(null,new LambdaUpdateWrapper<ProductSku>()
+                        .eq(ProductSku::getId,sku.getId()).eq(ProductSku::getStatus,1)
+                        .ge(ProductSku::getStock,1).setSql("stock=stock-1,sales=sales+1"))!=1 ||
+                !Integer.valueOf(1).equals(productMapper.selectById(a.getProductId()).getStatus()))
+            throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
+        inventory.record(sku.getId(),-1,"group");
+    }
+
+    private BigDecimal fee(GroupBuyActivity a,int type) {
+        if (type==2) return BigDecimal.ZERO;
+        if (type!=1) throw new BizException(ResultCode.PARAM_ERROR);
+        return DeliveryWindows.fee(a.getGroupPrice(),deliverySettingMapper.selectById(1));
+    }
+
+    @Override
+    public Map<String,Object> quote(Long id,int type) {
+        var a=activityMapper.selectOne(currentActivities().eq(GroupBuyActivity::getId,id));
+        if (a==null) throw new BizException(ResultCode.GROUP_BUY_ENDED);
+        var charge=fee(a,type);
+        return Map.of("activity",activityMapper.details(List.of(id)).get(0),
+                "deliveryFee",charge,"payAmount",a.getGroupPrice().add(charge));
+    }
+
+    @Override public String orderNumber(Long id,Long uid) { return instanceMapper.orderNumber(id,uid); }
+
+    @Override public void lockForOrder(String no) { instanceMapper.lockForOrder(no); }
+    private GroupBuyInstance lockGroup(Long id) {
+        return instanceMapper.selectOne(new LambdaQueryWrapper<GroupBuyInstance>()
+                .eq(GroupBuyInstance::getId,id).last("FOR UPDATE"));
+    }
+
+    @Override
+    public void onPaid(Long id) {
+        GroupBuyInstance group=lockGroup(id);
+        if (group==null || group.getStatus()!=1 || !LocalDateTime.now().isBefore(group.getExpireAt()))
+            throw new BizException(ResultCode.GROUP_BUY_ENDED,"拼团已结束");
+        if (instanceMapper.readyCount(id)!=group.getTargetSize()) return;
+        group.setStatus(2);
+        group.setSuccessAt(LocalDateTime.now());
+        notifyGroup("SUCCESS",group,group.getTargetSize());
+        instanceMapper.updateById(group);
+        activityMapper.update(null,new LambdaUpdateWrapper<GroupBuyActivity>()
+                .eq(GroupBuyActivity::getId,group.getActivityId()).setSql("success_count=success_count+1"));
+        for (Order item:orderMapper.selectList(new LambdaQueryWrapper<Order>()
+                .eq(Order::getGroupBuyInstanceId,id).eq(Order::getPayStatus,1).last("FOR UPDATE"))) {
+            statusLogMapper.notifyBuyer(item.getId(),"已成团","团员已全部付款，等待商家接单");
+        }
+    }
+
+    @Override
+    public void requireSuccess(Long id) {
+        if (id==null) return;
+        GroupBuyInstance group=lockGroup(id);
+        if (group==null || group.getStatus()!=2)
+            throw new BizException(ResultCode.ORDER_STATUS_INVALID,"拼团尚未成功，暂不能履约或申请普通售后");
+    }
+
+    @Override
+    public void leave(Long id,Long orderId,Long uid) {
+        GroupBuyInstance group=lockGroup(id);
+        if (group==null || group.getStatus()!=1) return;
+        if (uid.equals(group.getLeaderId())) {
+            group.setStatus(3);
+            instanceMapper.updateById(group);
+            handleInstanceFailure(group);
+        } else if (participantMapper.delete(new LambdaQueryWrapper<GroupBuyParticipant>()
+                .eq(GroupBuyParticipant::getInstanceId,id).eq(GroupBuyParticipant::getOrderId,orderId))==1) {
+            group.setCurrentSize(group.getCurrentSize()-1);
+            instanceMapper.updateById(group);
+        }
     }
 
 }

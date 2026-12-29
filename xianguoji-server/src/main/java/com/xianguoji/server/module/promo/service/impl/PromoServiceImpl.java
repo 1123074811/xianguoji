@@ -53,7 +53,8 @@ public class PromoServiceImpl implements PromoService {
     @Override
     public List<CouponVO> getAvailableCoupons(Long uid) {
         List<Coupon> list = couponMapper.selectList(
-                new LambdaQueryWrapper<Coupon>().eq(Coupon::getStatus, 1));
+                new LambdaQueryWrapper<Coupon>().eq(Coupon::getStatus, 1)
+                        .and(q -> q.le(Coupon::getTotal,0).or().apply("received_count < total")));
         LocalDateTime now = LocalDateTime.now();
         return list.stream().filter(c -> CouponPolicy.active(c, now) && !CouponPolicy.exhausted(c)).map(c -> {
             CouponVO vo = toCouponVO(c);

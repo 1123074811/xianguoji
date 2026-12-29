@@ -77,6 +77,10 @@ class OrderServiceImplTest {
         }
         @Bean PlatformTransactionManager transactionManager(DataSource ds) { return new DataSourceTransactionManager(ds); }
         @Bean JdbcTemplate jdbc(DataSource ds) { return new JdbcTemplate(ds); }
+        @Bean com.xianguoji.server.module.catalog.service.Inventory inventory() {
+            // MySQL's UPDATE JOIN is covered in the isolated Compose suite.
+            return mock(com.xianguoji.server.module.catalog.service.Inventory.class);
+        }
         @Bean PromoService promo() { return mock(PromoService.class); }
         @Bean WsNotificationService notifications() { return mock(WsNotificationService.class); }
         @Bean StockRedisHelper stock() { return spy(new StockRedisHelper(mock(StringRedisTemplate.class))); }
@@ -128,6 +132,37 @@ class OrderServiceImplTest {
         jdbc.update("INSERT INTO pickup_point(id,status) VALUES(1,1)");
         jdbc.update("INSERT INTO coupon(id,status,amount,min_amount,scope,type,valid_type,end_time) VALUES(1,1,3,10,1,1,1,?)", LocalDateTime.now().plusDays(1));
         jdbc.update("INSERT INTO user_coupon(id,user_id,coupon_id,status,expire_at) VALUES(1,1,1,0,?)", LocalDateTime.now().plusDays(1));
+    }
+
+    @Test void directPurchaseKeepsTheSameSkuInTheBag() {
+        var dto = submitDto();
+        var item = new com.xianguoji.server.module.cart.dto.CartAddDto();
+        item.setSkuId(1L);
+        item.setQuantity(3);
+        dto.setDirectBuy(item);
+        var quote = orders.preview(1L, dto);
+        assertEquals(3, quote.getItems().get(0).getQuantity());
+        assertEquals(new BigDecimal("27.00"), quote.getPayAmount());
+        dto.setExpectedAmount(quote.getPayAmount());
+        orders.submit(1L, dto);
+        assertEquals(2, number("SELECT quantity FROM cart_item WHERE id=1"));
+        assertEquals(3, number("SELECT quantity FROM order_item"));
+        assertEquals(7, number("SELECT stock FROM product_sku WHERE id=1"));
+        assertEquals(1, number("SELECT status FROM user_coupon WHERE id=1"));
+    }
+
+    @Test void directPurchaseRejectsMixedSourcesAndOverstock() {
+        var dto = submitDto();
+        var item = new com.xianguoji.server.module.cart.dto.CartAddDto();
+        item.setSkuId(1L);
+        item.setQuantity(1);
+        dto.setDirectBuy(item);
+        dto.setCartItemIds(java.util.List.of(1L));
+        assertThrows(BizException.class, () -> orders.preview(1L, dto));
+        dto.setCartItemIds(null);
+        item.setQuantity(11);
+        assertThrows(BizException.class, () -> orders.preview(1L, dto));
+        assertEquals(2, number("SELECT quantity FROM cart_item WHERE id=1"));
     }
 
     @Test void previewAndSubmitApplyRateToRemainingAmount() {
@@ -394,7 +429,7 @@ class OrderServiceImplTest {
     }
 
     private GroupBuyLaunchDto groupBuyDto() {
-        jdbc.update("INSERT INTO group_buy_activity(id,product_id,sku_id,group_size,group_price,valid_hours,end_time,status,total_join_count,success_count) VALUES(1,1,1,3,8,24,?,1,0,0)", LocalDateTime.now().plusDays(1));
+        jdbc.update("INSERT INTO group_buy_activity(id,product_id,sku_id,group_size,group_price,valid_hours,start_time,end_time,status,total_join_count,success_count) VALUES(1,1,1,3,8,24,?,?,1,0,0)", LocalDateTime.now().minusDays(1), LocalDateTime.now().plusDays(1));
         GroupBuyLaunchDto dto = new GroupBuyLaunchDto();
         dto.setActivityId(1L); dto.setDeliveryType(2); dto.setPickupPointId(1L); dto.setPayMethod("mock");
         return dto;

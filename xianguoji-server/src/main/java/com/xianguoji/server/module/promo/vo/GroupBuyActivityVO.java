@@ -18,6 +18,9 @@ public class GroupBuyActivityVO {
     private Long id;
     private Long productId;
     private Long skuId;
+    private String specName;
+    private Integer skuStock;
+    private BigDecimal singlePrice;
     private String productName;
     private String mainImage;
     private BigDecimal groupPrice;

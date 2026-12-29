@@ -33,7 +33,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 /**
- * TC-UT-CART-001: CartService.addItem 同SKU累加，超过上限取上限
+ * TC-UT-CART-001: CartService.addItem 同SKU累加，超库存拒绝
  * TC-UT-CART-002: CartService.addItem SKU已下架
  */
 @ExtendWith(MockitoExtension.class)
@@ -71,6 +71,12 @@ class CartServiceImplTest {
         ProductSku sku = new ProductSku();
         sku.setId(testSkuId);
         sku.setProductId(testProductId);
+        sku.setStock(5);
+        sku.setStatus(1);
+        sku.setProductId(testProductId);
+        Product product = new Product();
+        product.setStatus(1);
+        when(productMapper.selectById(testProductId)).thenReturn(product);
 
         CartItem existingItem = new CartItem();
         existingItem.setId(1L);
@@ -85,7 +91,7 @@ class CartServiceImplTest {
         cartService.addToCart(testUserId, dto);
 
         // Assert
-        verify(cartItemMapper).updateById(argThat(item -> item.getQuantity() == 5));
+        verify(cartItemMapper).updateById(argThat(item -> item.getQuantity() == 5 && item.getSelected() == 1));
         verify(cartItemMapper, never()).insert(any(CartItem.class));
     }
 
@@ -102,6 +108,12 @@ class CartServiceImplTest {
         ProductSku sku = new ProductSku();
         sku.setId(testSkuId);
         sku.setProductId(testProductId);
+        sku.setStock(5);
+        sku.setStatus(1);
+        sku.setProductId(testProductId);
+        Product product = new Product();
+        product.setStatus(1);
+        when(productMapper.selectById(testProductId)).thenReturn(product);
 
         when(skuMapper.selectById(testSkuId)).thenReturn(sku);
         when(cartItemMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
@@ -154,6 +166,10 @@ class CartServiceImplTest {
         when(cartItemMapper.selectById(cartId)).thenReturn(item);
 
         // Act
+        item.setSkuId(testSkuId);
+        ProductSku sku = new ProductSku();
+        sku.setStock(newQuantity);
+        when(skuMapper.selectById(testSkuId)).thenReturn(sku);
         cartService.updateQuantity(testUserId, cartId, newQuantity);
 
         // Assert
@@ -202,6 +218,9 @@ class CartServiceImplTest {
     @Test
     void updateSelected_shouldUpdateSelectedStatus() {
         // Arrange
+        var config = new com.baomidou.mybatisplus.core.MybatisConfiguration();
+        var assistant = new org.apache.ibatis.builder.MapperBuilderAssistant(config, "cart-test");
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, CartItem.class);
         CartSelectedDto dto = new CartSelectedDto();
         dto.setIds(Arrays.asList(1L, 2L, 3L));
         dto.setSelected(1);
@@ -210,7 +229,7 @@ class CartServiceImplTest {
         cartService.updateSelected(testUserId, dto);
 
         // Assert
-        verify(cartItemMapper).update(null, any());
+        verify(cartItemMapper).update(isNull(), any());
     }
 
     /**
@@ -361,8 +380,30 @@ class CartServiceImplTest {
         // Assert
         assertNotNull(result);
         assertEquals(new BigDecimal("100.00"), result.getTotalAmount()); // 20 * 5
-        assertEquals(new BigDecimal("10.00"), result.getDiscountAmount());
+        assertEquals(0, new BigDecimal("10.00").compareTo(result.getDiscountAmount()));
         assertEquals("满100减10", result.getPromotionTip());
     }
-}
 
+    @Test
+    void addingMoreThanStockKeepsPreviousQuantity() {
+        CartAddDto dto = new CartAddDto();
+        dto.setSkuId(testSkuId);
+        dto.setQuantity(2);
+        CartItem item = new CartItem();
+        item.setQuantity(1);
+        ProductSku sku = new ProductSku();
+        sku.setStock(2);
+        sku.setStatus(1);
+        sku.setProductId(testProductId);
+        Product product = new Product();
+        product.setStatus(1);
+        when(productMapper.selectById(testProductId)).thenReturn(product);
+        when(skuMapper.selectById(testSkuId)).thenReturn(sku);
+        when(cartItemMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(item);
+
+        BizException exception = assertThrows(BizException.class, () -> cartService.addToCart(testUserId,dto));
+        assertEquals(ResultCode.STOCK_NOT_ENOUGH, exception.getResultCode());
+        assertEquals(1, item.getQuantity());
+        verify(cartItemMapper, never()).updateById(any(CartItem.class));
+    }
+}

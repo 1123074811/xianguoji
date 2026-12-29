@@ -18,8 +18,19 @@ public class OrderVO {
 
     private Long id;
     private String orderNo;
+    public record Update(String note, LocalDateTime time, boolean requested) {}
+    private List<Update> updates;
     private String refundNo;
     private String refundReason;
+    private Integer refundStatus;
+    private String rejectReason;
+    private BigDecimal refundAmount;
+    private java.util.List<String> refundImages;
+    private java.util.List<java.util.Map<String,Object>> afterSales;
+    private java.util.List<java.util.Map<String,Object>> replacements;
+    private java.util.Map<String,Object> delivery;
+    private String courierName;
+    private String courierPhone;
     private Integer status;
     private Integer payStatus;
     private Integer deliveryType;
@@ -28,6 +39,7 @@ public class OrderVO {
     private String consigneePhone;
     private String consigneeAddress;
     private String pickupCode;
+    private OrderPreviewVO.PickupPointVO pickupPoint;
     private BigDecimal goodsAmount;
     private BigDecimal couponAmount;
     private BigDecimal discountAmount;
@@ -59,6 +71,7 @@ public class OrderVO {
         private BigDecimal price;
         private BigDecimal originalPrice;
         private Integer quantity;
+        private Integer availableQuantity;
         private BigDecimal subtotal;
         private Integer isReviewed;
     }

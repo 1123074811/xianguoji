@@ -49,6 +49,13 @@ import static org.mockito.Mockito.*;
  */
 @DisplayName("GroupBuy Service Unit Tests")
 class GroupBuyServiceTest extends AbstractServiceTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void prepareActivityMetadata() {
+        var config = new com.baomidou.mybatisplus.core.MybatisConfiguration();
+        var assistant = new org.apache.ibatis.builder.MapperBuilderAssistant(config, "group-buy-test");
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, GroupBuyActivity.class);
+    }
+
 
     @Mock
     private GroupBuyActivityMapper activityMapper;
@@ -81,6 +88,23 @@ class GroupBuyServiceTest extends AbstractServiceTest {
     @Mock private com.xianguoji.server.module.order.mapper.OrderItemMapper orderItemMapper;
     @Mock private com.xianguoji.server.module.order.mapper.OrderStatusLogMapper statusLogMapper;
     @Mock private com.xianguoji.server.module.order.mapper.RefundMapper refundMapper;
+
+    @Mock private com.xianguoji.server.module.shop.mapper.DeliverySettingMapper deliverySettingMapper;
+    @Mock private com.xianguoji.server.module.shop.mapper.ShopMapper shopMapper;
+    @Mock private com.xianguoji.server.module.shop.mapper.PickupPointMapper pickupPointMapper;
+    @Mock private com.xianguoji.server.module.catalog.service.Inventory inventory;
+
+    private void openShop() {
+        var shop = new com.xianguoji.server.module.shop.entity.Shop();
+        shop.setIsOpen(1);
+        when(shopMapper.selectById(1)).thenReturn(shop);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearSynchronization() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+    }
 
     @InjectMocks
     private GroupBuyServiceImpl groupBuyService;
@@ -142,7 +166,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             GroupBuyLaunchDto dto = new GroupBuyLaunchDto();
             dto.setActivityId(999L);
             
-            when(activityMapper.selectById(999L)).thenReturn(null);
+            when(activityMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
 
             // Act & Assert
             BizException exception = assertThrows(BizException.class, () -> {
@@ -163,7 +187,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             activity.setStatus(0); // Inactive
             activity.setEndTime(LocalDateTime.now().minusDays(1));
             
-            when(activityMapper.selectById(1L)).thenReturn(activity);
+            when(activityMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(activity);
 
             // Act & Assert
             BizException exception = assertThrows(BizException.class, () -> {
@@ -186,7 +210,8 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             
             ProductSku sku = createProductSku(1L, 1L, "500g", new BigDecimal("9.90"), 0);
             
-            when(activityMapper.selectById(1L)).thenReturn(activity);
+            when(activityMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(activity);
+            openShop();
             when(skuMapper.selectById(1L)).thenReturn(sku);
             when(stockRedisHelper.reserve(1L, 1)).thenReturn(false);
 
@@ -204,11 +229,13 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             Long uid = 1L;
             GroupBuyLaunchDto dto = new GroupBuyLaunchDto();
             dto.setActivityId(1L);
-            dto.setAddressId(1L);
-            var address = new com.xianguoji.server.module.user.entity.UserAddress();
-            address.setUserId(uid);
-            when(addressMapper.selectById(1L)).thenReturn(address);
-            dto.setPayMethod("wechat");
+            dto.setDeliveryType(2);
+            dto.setPickupPointId(1L);
+            var point = new com.xianguoji.server.module.shop.entity.PickupPoint();
+            point.setStatus(1);
+            when(pickupPointMapper.selectById(1L)).thenReturn(point);
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            dto.setPayMethod("mock");
             
             GroupBuyActivity activity = createGroupBuyActivity(1L, 1L, 1L, 2, new BigDecimal("9.90"));
             activity.setStatus(1);
@@ -218,8 +245,10 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             ProductSku sku = createProductSku(1L, 1L, "500g", new BigDecimal("9.90"), 100);
             Product product = createProduct(1L, "Apple");
             
-            when(activityMapper.selectById(1L)).thenReturn(activity);
+            when(activityMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(activity);
+            openShop();
             when(skuMapper.selectById(1L)).thenReturn(sku);
+            when(activityMapper.selectById(1L)).thenReturn(activity);
             when(productMapper.selectById(1L)).thenReturn(product);
             when(stockRedisHelper.reserve(1L, 1)).thenReturn(true);
             when(skuMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
@@ -238,6 +267,11 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             assertNotNull(instanceId);
             verify(instanceMapper).insert(any(GroupBuyInstance.class));
             verify(participantMapper).insert(any(GroupBuyParticipant.class));
+            verify(inventory).record(1L,-1,"group");
+            verifyNoInteractions(wsNotificationService);
+            org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCommit());
+            verify(wsNotificationService).notifyGroupBuyEvent(anyString(),eq(1L),eq("Apple"),anyInt(),eq(2));
         }
     }
 
@@ -253,7 +287,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             Long instanceId = 999L;
             GroupBuyJoinDto dto = new GroupBuyJoinDto();
             
-            when(instanceMapper.selectById(999L)).thenReturn(null);
+            when(instanceMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
 
             // Act & Assert
             BizException exception = assertThrows(BizException.class, () -> {
@@ -274,7 +308,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             instance.setStatus(1);
             instance.setExpireAt(LocalDateTime.now().plusHours(1));
             
-            when(instanceMapper.selectById(1L)).thenReturn(instance);
+            when(instanceMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(instance);
             when(participantMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(1L);
 
             // Act & Assert
@@ -292,11 +326,13 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             Long uid = 2L;
             Long instanceId = 1L;
             GroupBuyJoinDto dto = new GroupBuyJoinDto();
-            dto.setAddressId(1L);
-            var address = new com.xianguoji.server.module.user.entity.UserAddress();
-            address.setUserId(uid);
-            when(addressMapper.selectById(1L)).thenReturn(address);
-            dto.setPayMethod("wechat");
+            dto.setDeliveryType(2);
+            dto.setPickupPointId(1L);
+            var point = new com.xianguoji.server.module.shop.entity.PickupPoint();
+            point.setStatus(1);
+            when(pickupPointMapper.selectById(1L)).thenReturn(point);
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            dto.setPayMethod("mock");
             
             GroupBuyInstance instance = createGroupBuyInstance(1L, 1L, 1L, 2, 1);
             instance.setStatus(1);
@@ -307,16 +343,17 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             ProductSku sku = createProductSku(1L, 1L, "500g", new BigDecimal("9.90"), 100);
             Product product = createProduct(1L, "Apple");
             
-            when(instanceMapper.selectById(1L)).thenReturn(instance);
+            when(instanceMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(instance);
             when(participantMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
-            when(activityMapper.selectById(1L)).thenReturn(activity);
+            when(activityMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(activity);
+            openShop();
             when(skuMapper.selectById(1L)).thenReturn(sku);
+            when(activityMapper.selectById(1L)).thenReturn(activity);
             when(productMapper.selectById(1L)).thenReturn(product);
             when(stockRedisHelper.reserve(1L, 1)).thenReturn(true);
             when(skuMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
             when(participantMapper.insert(any(GroupBuyParticipant.class))).thenReturn(1);
             when(instanceMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
-            when(instanceMapper.selectById(1L)).thenReturn(instance);
             when(activityMapper.updateById(any(GroupBuyActivity.class))).thenReturn(1);
 
             // Act
@@ -325,6 +362,11 @@ class GroupBuyServiceTest extends AbstractServiceTest {
             // Assert
             assertEquals(instanceId, result);
             verify(participantMapper).insert(any(GroupBuyParticipant.class));
+            verify(inventory).record(1L,-1,"group");
+            verifyNoInteractions(wsNotificationService);
+            org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCommit());
+            verify(wsNotificationService).notifyGroupBuyEvent(anyString(),eq(1L),eq("Apple"),anyInt(),eq(2));
         }
     }
 
@@ -492,6 +534,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
         activity.setSkuId(skuId);
         activity.setGroupSize(groupSize);
         activity.setGroupPrice(groupPrice);
+        activity.setStartTime(LocalDateTime.now().minusHours(1));
         activity.setValidHours(24);
         activity.setEndTime(LocalDateTime.now().plusDays(1));
         activity.setStatus(1);
@@ -519,6 +562,7 @@ class GroupBuyServiceTest extends AbstractServiceTest {
         Product product = new Product();
         product.setId(id);
         product.setName(name);
+        product.setStatus(1);
         product.setMainImage("http://test.com/image.jpg");
         product.setCreatedAt(LocalDateTime.now());
         return product;

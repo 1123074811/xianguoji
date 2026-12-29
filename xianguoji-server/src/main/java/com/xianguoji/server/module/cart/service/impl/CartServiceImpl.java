@@ -72,12 +72,20 @@ public class CartServiceImpl implements CartService {
         ProductSku sku = skuMapper.selectById(dto.getSkuId());
         if (sku == null) throw new BizException(ResultCode.NOT_FOUND, "SKU不存在");
 
+        Product product = productMapper.selectById(sku.getProductId());
+        if (!Integer.valueOf(1).equals(sku.getStatus()) || product == null || !Integer.valueOf(1).equals(product.getStatus()))
+            throw new BizException(ResultCode.PRODUCT_OFF_SHELF);
+
         CartItem existing = cartItemMapper.selectOne(
                 new LambdaQueryWrapper<CartItem>()
                         .eq(CartItem::getUserId, uid)
                         .eq(CartItem::getSkuId, dto.getSkuId()));
 
+        long total = (existing == null ? 0L : existing.getQuantity().longValue()) + dto.getQuantity();
+        if (total>9999) throw new BizException(ResultCode.PARAM_ERROR,"单个规格最多9999件");
+        if (total > sku.getStock()) throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
         if (existing != null) {
+            existing.setSelected(1);
             existing.setQuantity(existing.getQuantity() + dto.getQuantity());
             cartItemMapper.updateById(existing);
         } else {
@@ -97,6 +105,9 @@ public class CartServiceImpl implements CartService {
         if (item == null || !item.getUserId().equals(uid)) {
             throw new BizException(ResultCode.NOT_FOUND, "购物车项不存在");
         }
+        ProductSku sku = skuMapper.selectById(item.getSkuId());
+        if (quantity == null || quantity < 1) throw new BizException(ResultCode.PARAM_ERROR);
+        if (sku == null || quantity > sku.getStock()) throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
         item.setQuantity(quantity);
         cartItemMapper.updateById(item);
     }

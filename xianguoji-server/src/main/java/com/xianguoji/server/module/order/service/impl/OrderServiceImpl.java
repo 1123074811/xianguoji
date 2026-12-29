@@ -1,5 +1,6 @@
 package com.xianguoji.server.module.order.service.impl;
 
+import com.xianguoji.server.module.shop.service.DeliveryWindows;
 import com.xianguoji.server.common.config.DemoMode;
 import com.alibaba.excel.EasyExcel;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -62,7 +63,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +72,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class OrderServiceImpl implements OrderService {
 
+    private final com.xianguoji.server.module.catalog.service.Inventory inventory;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
     private final DemoMode demoMode;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -99,7 +101,7 @@ public class OrderServiceImpl implements OrderService {
         if (!Integer.valueOf(1).equals(dto.getDeliveryType()) && !Integer.valueOf(2).equals(dto.getDeliveryType())) {
             throw new BizException(ResultCode.PARAM_ERROR, "配送方式不正确");
         }
-        List<CartItem> cartItems = getSelectedCartItems(uid, dto.getCartItemIds());
+        List<CartItem> cartItems = checkoutItems(uid, dto, false);
         if (cartItems.isEmpty()) throw new BizException(ResultCode.BIZ_ERROR, "购物车为空");
 
         BigDecimal goodsAmount = BigDecimal.ZERO;
@@ -131,7 +133,7 @@ public class OrderServiceImpl implements OrderService {
                 cartItems.stream().map(CartItem::getProductId).toList());
         BigDecimal deliveryFee = BigDecimal.ZERO;
         if (dto.getDeliveryType() == 1) {
-            deliveryFee = calculateDeliveryFee(goodsAmount);
+            deliveryFee = DeliveryWindows.fee(goodsAmount, deliverySettingMapper.selectById(1));
         }
 
         BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
@@ -195,6 +197,8 @@ public class OrderServiceImpl implements OrderService {
     @Transactional(rollbackFor = Exception.class)
     @com.xianguoji.server.common.annotation.Idempotent(key = "order:submit", ttl = 5, message = "请勿重复提交订单")
     public String submit(Long uid, OrderSubmitDto dto) {
+        if (dto.getDirectBuy() != null && dto.getExpectedAmount() == null)
+            throw new BizException(ResultCode.PARAM_ERROR, "请先确认结算金额");
         checkShopOpen();
         if (!Integer.valueOf(1).equals(dto.getDeliveryType()) && !Integer.valueOf(2).equals(dto.getDeliveryType())) {
             throw new BizException(ResultCode.PARAM_ERROR, "配送方式不正确");
@@ -208,7 +212,9 @@ public class OrderServiceImpl implements OrderService {
         }
         UserAddress addr = dto.getDeliveryType() == 1 ? ownedAddress(uid, dto.getAddressId()) : null;
         if (dto.getDeliveryType() == 2) activePickupPoint(dto.getPickupPointId());
-        List<CartItem> cartItems = getSelectedCartItems(uid, dto.getCartItemIds(), true);
+        DeliverySetting setting = addr == null ? null : deliverySettingMapper.selectById(1);
+        String deliveryTime = addr == null ? null : DeliveryWindows.validate(setting, addr, dto.getDeliveryTime());
+        List<CartItem> cartItems = checkoutItems(uid, dto, true);
         if (cartItems.isEmpty()) throw new BizException(ResultCode.BIZ_ERROR, "购物车为空");
 
         // 1. 锁库存 + 计算商品总价
@@ -256,10 +262,16 @@ public class OrderServiceImpl implements OrderService {
                 cartItems.stream().map(CartItem::getProductId).toList());
         BigDecimal deliveryFee = BigDecimal.ZERO;
         if (dto.getDeliveryType() == 1) {
-            deliveryFee = calculateDeliveryFee(goodsAmount);
+            if(setting!=null && setting.getMinOrderAmount()!=null && goodsAmount.compareTo(setting.getMinOrderAmount())<0)
+                throw new BizException(ResultCode.BIZ_ERROR,"未达到起送金额 "+setting.getMinOrderAmount());
+            deliveryFee = DeliveryWindows.fee(goodsAmount, setting);
         }
         BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
         if (payAmount.compareTo(BigDecimal.ZERO) < 0) payAmount = BigDecimal.ZERO;
+
+        if (dto.getExpectedAmount() != null && payAmount.compareTo(dto.getExpectedAmount()) != 0) {
+            throw new BizException(ResultCode.CONFLICT, "结算金额已变化，请重新确认");
+        }
 
         // 3. 生成订单
         String orderNo = OrderNoUtil.gen();
@@ -269,7 +281,7 @@ public class OrderServiceImpl implements OrderService {
         order.setStatus(OrderStatus.PENDING_PAY.getCode());
         order.setPayStatus(0);
         order.setDeliveryType(dto.getDeliveryType());
-        order.setDeliveryTime(dto.getDeliveryTime());
+        order.setDeliveryTime(deliveryTime);
         order.setGoodsAmount(goodsAmount);
         order.setCouponAmount(couponAmount);
         order.setDiscountAmount(discountAmount);
@@ -296,6 +308,7 @@ public class OrderServiceImpl implements OrderService {
         for (OrderItem oi : orderItems) {
             oi.setOrderId(order.getId());
             orderItemMapper.insert(oi);
+            inventory.record(oi.getSkuId(),-oi.getQuantity(),"order");
         }
 
         // 5. 状态日志
@@ -315,15 +328,15 @@ public class OrderServiceImpl implements OrderService {
         }
 
         // 7. 清理购物车
-        List<Long> cartIds = cartItems.stream().map(CartItem::getId).toList();
-        cartItemMapper.deleteBatchIds(cartIds);
+        if (dto.getDirectBuy() == null) {
+            cartItemMapper.deleteBatchIds(cartItems.stream().map(CartItem::getId).toList());
+        }
 
         // 8. 同步商品冗余字段（按 productId 去重，避免一单多 SKU 同商品时重复刷）
         cartItems.stream()
                 .map(CartItem::getProductId)
                 .distinct()
                 .forEach(productId -> {
-                    syncProductFields(productId);
                     afterCommit(() -> notifyIfStockWarn(productId));
                 });
 
@@ -360,6 +373,7 @@ public class OrderServiceImpl implements OrderService {
         order.setPayTime(paidAt);
         orderMapper.updateById(order);
         addStatusLog(order.getId(), OrderStatus.PENDING_PAY.getCode(), OrderStatus.PENDING_ACCEPT.getCode(), 1, uid, "模拟支付成功");
+        if (order.getGroupBuyInstanceId()!=null) groupBuyService.onPaid(order.getGroupBuyInstanceId());
         eventPublisher.publishEvent(new OrderPaidEvent(this, orderNo, order.getId(), order.getPayAmount().toPlainString(), order.getDeliveryType()));
         return Map.of(
                 "payNo", payNo,
@@ -386,7 +400,9 @@ public class OrderServiceImpl implements OrderService {
     public OrderVO getOrderDetail(Long uid, String orderNo) {
         Order order = getOrderByNo(orderNo);
         if (!order.getUserId().equals(uid)) throw new BizException(ResultCode.ACCESS_DENIED);
-        return toOrderVO(order);
+        OrderVO detail = detailWithRefund(order);
+        if (order.getStatus() == OrderStatus.PENDING_PICKUP.getCode()) detail.setPickupCode(order.getPickupCode());
+        return detail;
     }
 
     @Override
@@ -417,6 +433,8 @@ public class OrderServiceImpl implements OrderService {
         addStatusLog(order.getId(), OrderStatus.PENDING_PAY.getCode(), OrderStatus.CANCELLED.getCode(),
                 operatorType, operatorId, reason);
         releaseOrderResources(order);
+        if (order.getGroupBuyInstanceId()!=null)
+            groupBuyService.leave(order.getGroupBuyInstanceId(),order.getId(),order.getUserId());
     }
 
     @Override
@@ -424,14 +442,15 @@ public class OrderServiceImpl implements OrderService {
     public void confirmReceive(Long uid, String orderNo) {
         Order order = getOrderForUpdate(orderNo);
         if (!order.getUserId().equals(uid)) throw new BizException(ResultCode.ACCESS_DENIED);
-        if (order.getStatus() != OrderStatus.DELIVERING.getCode() && order.getStatus() != OrderStatus.PENDING_PICKUP.getCode()) {
+        if (order.getStatus() != OrderStatus.DELIVERING.getCode()) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "当前状态不可确认收货");
         }
         int fromStatus = order.getStatus();
         order.setStatus(OrderStatus.COMPLETED.getCode());
-        order.setFinishedAt(LocalDateTime.now());
+        order.setFinishedAt(completionTime(order));
         orderMapper.updateById(order);
         addStatusLog(order.getId(), fromStatus, OrderStatus.COMPLETED.getCode(), 1, uid, "确认收货");
+        db.update("INSERT INTO delivery_record(order_id,signed_by,signed_at) VALUES(?,'buyer',?) ON DUPLICATE KEY UPDATE signed_by=VALUES(signed_by),signed_at=VALUES(signed_at)",order.getId(),order.getFinishedAt());
     }
 
     @Override
@@ -473,6 +492,7 @@ public class OrderServiceImpl implements OrderService {
     @Transactional(rollbackFor = Exception.class)
     public String applyRefund(Long uid, RefundApplyDto dto) {
         Order order = getOrderForUpdate(dto.getOrderNo());
+        if (order.getGroupBuyInstanceId()!=null) groupBuyService.requireSuccess(order.getGroupBuyInstanceId());
         if (!order.getUserId().equals(uid)) throw new BizException(ResultCode.ACCESS_DENIED);
         if (!OrderStatus.isRefundableStatus(order.getStatus())) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "订单状态不允许退款");
@@ -482,8 +502,15 @@ public class OrderServiceImpl implements OrderService {
                 .eq(Refund::getOrderId, order.getId())
                 .in(Refund::getStatus, 0, 1, 3)
                 .last("LIMIT 1"));
-        if (existing != null) {
-            return existing.getRefundNo();
+        if (existing!=null && existing.getStatus()!=3) return existing.getRefundNo();
+        if (existing!=null && (dto.getOrderItemId()==null || order.getStatus()!=5))
+            throw new BizException(ResultCode.CONFLICT,"已有退款记录，请按剩余商品申请");
+        if (order.getStatus()==5) {
+            if (db.queryForObject("SELECT COUNT(*) FROM refund r LEFT JOIN refund_line l ON l.refund_id=r.id WHERE r.order_id=? AND r.status=3 AND l.refund_id IS NULL",
+                    Integer.class,order.getId())>0)
+                throw new BizException(ResultCode.CONFLICT,"历史退款缺少明细，请联系人工核对");
+            if (dto.getOrderItemId()==null && db.queryForObject("SELECT COUNT(*) FROM replacement_request WHERE order_id=? AND state<>'rejected'",Integer.class,order.getId())>0)
+                throw new BizException(ResultCode.CONFLICT,"已有补换货，请按剩余商品申请");
         }
 
         int fromStatus = order.getStatus();
@@ -494,16 +521,27 @@ public class OrderServiceImpl implements OrderService {
         refund.setType(dto.getType());
         refund.setAmount(order.getPayAmount());
         refund.setReason(dto.getReason());
+        if (dto.getOrderItemId()!=null || dto.getQuantity()!=null) {
+            OrderItem item=dto.getOrderItemId()==null ? null : orderItemMapper.selectById(dto.getOrderItemId());
+            refund.setAmount(com.xianguoji.server.module.order.service.RefundPricing.partial(order,item,dto.getQuantity()));
+            if (used(item.getId())+dto.getQuantity()>item.getQuantity())
+                throw new BizException(ResultCode.CONFLICT,"超出可售后数量");
+            String label=item.getProductName()+" "+item.getSpecName();
+            refund.setReason(label.substring(0,Math.min(72,label.length()))+" ×"+dto.getQuantity()+" · "+
+                    java.util.Objects.toString(dto.getReason(),"商品问题"));
+        }
         refund.setImages(dto.getImages());
         refund.setStatus(0);
         refundMapper.insert(refund);
+        if (dto.getOrderItemId()!=null)
+            db.update("INSERT INTO refund_line(refund_id,item_id,quantity) VALUES(?,?,?)",refund.getId(),dto.getOrderItemId(),dto.getQuantity());
 
         order.setStatus(OrderStatus.REFUNDING.getCode());
         orderMapper.updateById(order);
         addStatusLog(order.getId(), fromStatus, OrderStatus.REFUNDING.getCode(), 1, uid, "申请退款");
 
         // WebSocket通知商家端
-        afterCommit(() -> wsNotificationService.notifyRefundApply(order.getOrderNo(), order.getPayAmount().toPlainString()));
+        afterCommit(() -> wsNotificationService.notifyRefundApply(order.getOrderNo(), refund.getAmount().toPlainString()));
         return refund.getRefundNo();
     }
 
@@ -556,15 +594,39 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public OrderVO adminOrderDetail(String orderNo) {
         Order order = getOrderByNo(orderNo);
+        return detailWithRefund(order);
+    }
+
+    private OrderVO detailWithRefund(Order order) {
         OrderVO detail = toOrderVO(order);
-        if (order.getStatus() == OrderStatus.REFUNDING.getCode()) {
+        detail.setDelivery(db.queryForList("SELECT eta,proof,signed_by signedBy,signed_at signedAt FROM delivery_record WHERE order_id=?",order.getId()).stream().findFirst().orElse(null));
+        detail.setReplacements(db.queryForList("SELECT id,kind,quantity,state,reason,reply FROM replacement_request WHERE order_id=? ORDER BY id DESC",order.getId()));
+        detail.setAfterSales(db.queryForList("SELECT refund_no refundNo,amount,status,reason,reject_reason rejectReason FROM refund WHERE order_id=? ORDER BY id DESC",order.getId()));
+        if (order.getStatus()==5) for (var item:detail.getItems())
+            item.setAvailableQuantity(Math.max(0,item.getQuantity()-used(item.getId())));
+        if (order.getPickupPointId() != null) {
+            PickupPoint point = pickupPointMapper.selectById(order.getPickupPointId());
+            if (point != null) detail.setPickupPoint(OrderPreviewVO.PickupPointVO.builder()
+                    .id(point.getId()).name(point.getName()).address(point.getAddress()).build());
+        }
+        detail.setUpdates(statusLogMapper.selectList(new LambdaQueryWrapper<OrderStatusLog>()
+                        .eq(OrderStatusLog::getOrderId, order.getId())
+                        .in(OrderStatusLog::getToStatus, 3, 4)
+                        .apply("from_status = to_status")
+                        .orderByDesc(OrderStatusLog::getId).last("LIMIT 20"))
+                .stream().map(row -> new OrderVO.Update(row.getRemark(), row.getCreatedAt(),
+                        row.getOperatorType() == 1)).toList());
+        if (order.getPayStatus() != null && order.getPayStatus() != 0) {
             Refund pending = refundMapper.selectOne(new LambdaQueryWrapper<Refund>()
                     .eq(Refund::getOrderId, order.getId())
-                    .in(Refund::getStatus, 0, 1)
                     .orderByDesc(Refund::getId).last("LIMIT 1"));
             if (pending != null) {
                 detail.setRefundNo(pending.getRefundNo());
                 detail.setRefundReason(pending.getReason());
+                detail.setRefundAmount(pending.getAmount());
+                detail.setRefundImages(pending.getImages());
+                detail.setRefundStatus(pending.getStatus());
+                detail.setRejectReason(pending.getRejectReason());
             }
         }
         return detail;
@@ -574,6 +636,7 @@ public class OrderServiceImpl implements OrderService {
     @Transactional(rollbackFor = Exception.class)
     public void acceptOrder(String orderNo) {
         Order order = getOrderForUpdate(orderNo);
+        if (order.getGroupBuyInstanceId()!=null) groupBuyService.requireSuccess(order.getGroupBuyInstanceId());
         if (order.getStatus() != OrderStatus.PENDING_ACCEPT.getCode()) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "只能接单待接单状态订单");
         }
@@ -586,6 +649,7 @@ public class OrderServiceImpl implements OrderService {
     @Transactional(rollbackFor = Exception.class)
     public void rejectOrder(String orderNo, String reason) {
         Order order = getOrderForUpdate(orderNo);
+        if (order.getGroupBuyInstanceId()!=null) groupBuyService.requireSuccess(order.getGroupBuyInstanceId());
         if (order.getStatus() != OrderStatus.PENDING_ACCEPT.getCode()) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID);
         }
@@ -615,16 +679,17 @@ public class OrderServiceImpl implements OrderService {
     @Transactional(rollbackFor = Exception.class)
     public void shipOrder(String orderNo, Integer deliveryType, String courierName, String courierPhone) {
         Order order = getOrderForUpdate(orderNo);
+        if (order.getGroupBuyInstanceId()!=null) groupBuyService.requireSuccess(order.getGroupBuyInstanceId());
         if (order.getStatus() != OrderStatus.PREPARING.getCode()) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID);
         }
-        int toStatus = deliveryType != null && deliveryType == 2
+        int toStatus = Integer.valueOf(2).equals(order.getDeliveryType())
                 ? OrderStatus.PENDING_PICKUP.getCode()
                 : OrderStatus.DELIVERING.getCode();
         order.setStatus(toStatus);
-        order.setCourierName(courierName);
-        order.setCourierPhone(courierPhone);
-        order.setDeliveredAt(LocalDateTime.now());
+        if(courierName!=null) order.setCourierName(courierName);
+        if(courierPhone!=null) order.setCourierPhone(courierPhone);
+        order.setDeliveredAt(LocalDateTime.now().withNano(0));
         orderMapper.updateById(order);
         addStatusLog(order.getId(), OrderStatus.PREPARING.getCode(), toStatus, 2, null, "标记出库");
     }
@@ -636,11 +701,11 @@ public class OrderServiceImpl implements OrderService {
         if (order.getStatus() != OrderStatus.PENDING_PICKUP.getCode()) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID);
         }
-        if (!pickupCode.equals(order.getPickupCode())) {
+        if (pickupCode == null || pickupCode.isBlank() || !pickupCode.strip().equals(order.getPickupCode())) {
             throw new BizException(ResultCode.BIZ_ERROR, "自提码不正确");
         }
         order.setStatus(OrderStatus.COMPLETED.getCode());
-        order.setFinishedAt(LocalDateTime.now());
+        order.setFinishedAt(completionTime(order));
         orderMapper.updateById(order);
         addStatusLog(order.getId(), OrderStatus.PENDING_PICKUP.getCode(), OrderStatus.COMPLETED.getCode(), 2, null, "核销自提码");
     }
@@ -654,9 +719,10 @@ public class OrderServiceImpl implements OrderService {
         }
         int fromStatus = order.getStatus();
         order.setStatus(OrderStatus.COMPLETED.getCode());
-        order.setFinishedAt(LocalDateTime.now());
+        order.setFinishedAt(completionTime(order));
         orderMapper.updateById(order);
         addStatusLog(order.getId(), fromStatus, OrderStatus.COMPLETED.getCode(), 2, null, "商家确认送达");
+        db.update("INSERT INTO delivery_record(order_id,signed_by,signed_at) VALUES(?,'merchant',?) ON DUPLICATE KEY UPDATE signed_by=VALUES(signed_by),signed_at=VALUES(signed_at)",order.getId(),order.getFinishedAt());
     }
 
     @Override
@@ -684,6 +750,17 @@ public class OrderServiceImpl implements OrderService {
         demoMode.requireMockRefund(order.getPayMethod());
         completeMockRefund(refund);
         refundMapper.updateById(refund);
+        BigDecimal total=db.queryForObject(
+                "SELECT COALESCE(SUM(amount),0) FROM refund WHERE order_id=? AND status=3",BigDecimal.class,order.getId());
+        if (total.compareTo(order.getPayAmount())>0) throw new BizException(ResultCode.CONFLICT,"累计退款超出实付");
+        if (total.compareTo(order.getPayAmount()) < 0) {
+            if (originalStatus != OrderStatus.COMPLETED.getCode()) throw new BizException(ResultCode.ORDER_STATUS_INVALID);
+            order.setStatus(originalStatus);
+            orderMapper.updateById(order);
+            addStatusLog(order.getId(), OrderStatus.REFUNDING.getCode(), originalStatus,
+                    2, LoginContext.sid(), "模拟部分退款完成 "+refund.getAmount());
+            return;
+        }
         order.setPayStatus(2);
         order.setStatus(OrderStatus.REFUNDED.getCode());
         orderMapper.updateById(order);
@@ -735,6 +812,8 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private Order getOrderForUpdate(String orderNo) {
+        // 与到期任务保持一致，先锁团再锁订单。
+        groupBuyService.lockForOrder(orderNo);
         Order order = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
                 .eq(Order::getOrderNo, orderNo).last("FOR UPDATE"));
         if (order == null) throw new BizException(ResultCode.NOT_FOUND, "订单不存在");
@@ -840,11 +919,25 @@ public class OrderServiceImpl implements OrderService {
         return order;
     }
 
-    private List<CartItem> getSelectedCartItems(Long uid, List<Long> cartItemIds) {
-        return getSelectedCartItems(uid, cartItemIds, false);
-    }
-
-    private List<CartItem> getSelectedCartItems(Long uid, List<Long> cartItemIds, boolean lock) {
+    // 直接购买只构造本次结算的明细，不读取或写入购物袋。
+    private List<CartItem> checkoutItems(Long uid, OrderPreviewDto dto, boolean lock) {
+        var direct = dto.getDirectBuy();
+        List<Long> cartItemIds = dto.getCartItemIds();
+        if (direct != null) {
+            if (cartItemIds != null || direct.getSkuId() == null || direct.getQuantity() == null
+                    || direct.getQuantity() < 1 || direct.getQuantity() > 9999)
+                throw new BizException(ResultCode.PARAM_ERROR, "请检查购买规格和数量");
+            ProductSku sku = skuMapper.selectById(direct.getSkuId());
+            if (sku == null || !Integer.valueOf(1).equals(sku.getStatus()))
+                throw new BizException(ResultCode.PRODUCT_OFF_SHELF);
+            if (sku.getStock() < direct.getQuantity()) throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
+            CartItem line = new CartItem();
+            line.setUserId(uid);
+            line.setProductId(sku.getProductId());
+            line.setSkuId(sku.getId());
+            line.setQuantity(direct.getQuantity());
+            return List.of(line);
+        }
         LambdaQueryWrapper<CartItem> wrapper = new LambdaQueryWrapper<CartItem>()
                 .eq(CartItem::getUserId, uid)
                 .eq(CartItem::getSelected, 1);
@@ -852,16 +945,19 @@ public class OrderServiceImpl implements OrderService {
             wrapper.in(CartItem::getId, cartItemIds);
         }
         if (lock) wrapper.orderByAsc(CartItem::getSkuId).last("FOR UPDATE");
-        return cartItemMapper.selectList(wrapper);
+        List<CartItem> rows = cartItemMapper.selectList(wrapper);
+        if (cartItemIds != null && (cartItemIds.isEmpty() || rows.size() != cartItemIds.size()))
+            throw new BizException(ResultCode.CONFLICT, "购物袋已变化，请重新选择商品");
+        return rows;
     }
 
-    private BigDecimal calculateDeliveryFee(BigDecimal goodsAmount) {
-        DeliverySetting ds = deliverySettingMapper.selectOne(new LambdaQueryWrapper<DeliverySetting>().last("LIMIT 1"));
-        if (ds == null) return BigDecimal.ZERO;
-        if (ds.getFreeAmount().compareTo(BigDecimal.ZERO) > 0 && goodsAmount.compareTo(ds.getFreeAmount()) >= 0) {
-            return BigDecimal.ZERO;
-        }
-        return ds.getBaseFee();
+    private LocalDateTime completionTime(Order order) {
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        return order.getDeliveredAt()!=null && now.isBefore(order.getDeliveredAt()) ? order.getDeliveredAt() : now;
+    }
+
+    private int used(Long item) {
+        return com.xianguoji.server.module.buyer.ReplacementController.used(db,item);
     }
 
     private void addStatusLog(Long orderId, Integer fromStatus, Integer toStatus, int operatorType, Long operatorId, String remark) {
@@ -873,6 +969,16 @@ public class OrderServiceImpl implements OrderService {
         log.setOperatorId(operatorId);
         log.setRemark(remark);
         statusLogMapper.insert(log);
+        String title = switch (toStatus) {
+            case 3 -> "订单配送中";
+            case 4 -> "商品待自提";
+            case 5 -> "订单已完成";
+            case 7 -> "售后申请已提交";
+            case 8 -> "订单已退款";
+            default -> null;
+        };
+        if (fromStatus != null && fromStatus == 7) title = "售后处理结果";
+        if (title != null) statusLogMapper.notifyBuyer(orderId, title, remark);
     }
 
     private void releaseStock(Long orderId) {
@@ -883,17 +989,8 @@ public class OrderServiceImpl implements OrderService {
                     .eq(ProductSku::getId, oi.getSkuId())
                     .setSql("stock = stock + " + oi.getQuantity() + ", sales = GREATEST(sales - " + oi.getQuantity() + ", 0)"));
             stockRedisHelper.restoreAfterCommit(oi.getSkuId(), oi.getQuantity());
-            syncProductFields(oi.getProductId());
+            inventory.record(oi.getSkuId(),oi.getQuantity(),"release");
         }
-    }
-
-    private void syncProductFields(Long productId) {
-        Product p = new Product();
-        p.setId(productId);
-        p.setMinPrice(skuMapper.selectMinPrice(productId));
-        p.setMaxPrice(skuMapper.selectMaxPrice(productId));
-        p.setTotalStock(skuMapper.selectTotalStock(productId));
-        productMapper.updateById(p);
     }
 
     private void notifyIfStockWarn(Long productId) {
@@ -908,14 +1005,18 @@ public class OrderServiceImpl implements OrderService {
     private void applyTabFilter(LambdaQueryWrapper<Order> wrapper, String tab) {
         if (tab == null) return;
         switch (tab) {
-            case "pending" -> wrapper.in(Order::getStatus, OrderStatus.PENDING_PAY.getCode(),
-                    OrderStatus.PENDING_ACCEPT.getCode());
-            case "processing" -> wrapper.eq(Order::getStatus, OrderStatus.PREPARING.getCode());
+            case "pending" -> wrapper.eq(Order::getStatus,0).eq(Order::getPayStatus,0);
+            case "processing" -> wrapper.in(Order::getStatus,1,2)
+                    .apply("(group_buy_instance_id IS NULL OR group_buy_instance_id IN (SELECT id FROM group_buy_instance WHERE status=2))");
+            case "groupbuy" -> wrapper.isNotNull(Order::getGroupBuyInstanceId);
+            case "grouping" -> wrapper.in(Order::getStatus,0,1)
+                    .apply("group_buy_instance_id IN (SELECT id FROM group_buy_instance WHERE status=1)");
             case "delivering" -> wrapper.in(Order::getStatus,
                     OrderStatus.DELIVERING.getCode(), OrderStatus.PENDING_PICKUP.getCode());
             case "done" -> wrapper.eq(Order::getStatus, OrderStatus.COMPLETED.getCode());
-            case "aftersale" -> wrapper.in(Order::getStatus,
-                    OrderStatus.REFUNDING.getCode(), OrderStatus.REFUNDED.getCode());
+            case "aftersale" -> wrapper.and(q->q.in(Order::getStatus,7,8)
+                    .or().inSql(Order::getId,"SELECT order_id FROM refund")
+                    .or().inSql(Order::getId,"SELECT order_id FROM replacement_request"));
         }
     }
 
@@ -943,10 +1044,10 @@ public class OrderServiceImpl implements OrderService {
                 .payStatus(order.getPayStatus())
                 .deliveryType(order.getDeliveryType())
                 .deliveryTime(order.getDeliveryTime())
+                .courierName(order.getCourierName()).courierPhone(order.getCourierPhone())
                 .consignee(order.getConsignee())
                 .consigneePhone(order.getConsigneePhone())
                 .consigneeAddress(order.getConsigneeAddress())
-                .pickupCode(order.getPickupCode())
                 .goodsAmount(order.getGoodsAmount())
                 .couponAmount(order.getCouponAmount())
                 .discountAmount(order.getDiscountAmount())

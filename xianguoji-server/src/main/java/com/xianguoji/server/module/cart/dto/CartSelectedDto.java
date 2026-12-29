@@ -9,7 +9,10 @@ import java.util.List;
 public class CartSelectedDto {
 
     @NotNull(message = "ids不能为空")
-    private List<Long> ids;
+    @jakarta.validation.constraints.Size(max=200,message="长度或数量超出上限200")
+    private List<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Positive Long> ids;
 
+    @jakarta.validation.constraints.Min(0)
+    @jakarta.validation.constraints.Max(1)
     private Integer selected = 1;
 }

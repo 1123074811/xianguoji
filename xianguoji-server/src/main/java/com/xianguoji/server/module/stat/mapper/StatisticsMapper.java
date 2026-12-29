@@ -20,7 +20,7 @@ public interface StatisticsMapper {
 
     @Select("""
         SELECT COUNT(*) AS orders, COUNT(CASE WHEN pay_status=1 THEN 1 END) AS paid,
-               SUM(CASE WHEN pay_status=1 THEN pay_amount END) AS revenue
+               SUM(CASE WHEN pay_status=1 THEN (pay_amount - COALESCE((SELECT SUM(rf.amount) FROM refund rf WHERE rf.order_id=`order`.id AND rf.status=3),0)) END) AS revenue
         FROM `order` WHERE created_at >= #{start}
         """)
     Totals totals(@Param("start") LocalDateTime start);
@@ -45,7 +45,7 @@ public interface StatisticsMapper {
     List<Bucket> hours(@Param("start") LocalDateTime start);
 
     @Select("""
-        SELECT DATE_FORMAT(created_at, '%Y-%m') AS period, SUM(pay_amount) AS revenue
+        SELECT DATE_FORMAT(created_at, '%Y-%m') AS period, SUM((pay_amount - COALESCE((SELECT SUM(rf.amount) FROM refund rf WHERE rf.order_id=`order`.id AND rf.status=3),0))) AS revenue
         FROM `order` WHERE pay_status=1 AND created_at >= #{start} AND created_at < #{end}
         GROUP BY DATE_FORMAT(created_at, '%Y-%m')
         """)
@@ -58,7 +58,7 @@ public interface StatisticsMapper {
 
     @Select("""
         SELECT u.id, u.nickname, u.avatar, u.phone, u.tag, u.register_time,
-               COUNT(o.id) AS orders, SUM(CASE WHEN o.pay_status=1 THEN o.pay_amount END) AS spend,
+               COUNT(o.id) AS orders, SUM(CASE WHEN o.pay_status=1 THEN (o.pay_amount - COALESCE((SELECT SUM(rf.amount) FROM refund rf WHERE rf.order_id=o.id AND rf.status=3),0)) END) AS spend,
                MAX(o.created_at) AS latest, (SELECT COUNT(*) FROM `user`) AS total
         FROM (SELECT id, nickname, avatar, phone, tag, register_time FROM `user`
               ORDER BY register_time DESC, id DESC LIMIT #{size} OFFSET #{offset}) u
@@ -70,7 +70,7 @@ public interface StatisticsMapper {
 
     @Select("""
         SELECT COUNT(*) AS orders, COUNT(CASE WHEN pay_status=1 THEN 1 END) AS paid,
-               SUM(CASE WHEN pay_status=1 THEN pay_amount END) AS revenue
+               SUM(CASE WHEN pay_status=1 THEN (pay_amount - COALESCE((SELECT SUM(rf.amount) FROM refund rf WHERE rf.order_id=`order`.id AND rf.status=3),0)) END) AS revenue
         FROM `order` WHERE user_id=#{id}
         """)
     Totals customer(@Param("id") long id);
@@ -81,7 +81,7 @@ public interface StatisticsMapper {
                COUNT(CASE WHEN active AND spend < 300 THEN 1 END) AS low_count,
                COUNT(CASE WHEN NOT active THEN 1 END) AS inactive,
                SUM(spend) AS revenue
-        FROM (SELECT SUM(pay_amount) AS spend, MAX(created_at) >= #{since} AS active
+        FROM (SELECT SUM((pay_amount - COALESCE((SELECT SUM(rf.amount) FROM refund rf WHERE rf.order_id=`order`.id AND rf.status=3),0))) AS spend, MAX(created_at) >= #{since} AS active
               FROM `order` WHERE pay_status=1 AND user_id IS NOT NULL GROUP BY user_id) totals
         """)
     Segments segments(@Param("since") LocalDateTime since);
@@ -98,7 +98,7 @@ public interface StatisticsMapper {
     String PAID_LINES = """
         WITH detail AS (
             SELECT i.product_id, i.product_name, i.quantity, i.subtotal,
-                   GREATEST(o.pay_amount - COALESCE(o.delivery_fee,0),0) AS net,
+                   GREATEST((o.pay_amount - COALESCE((SELECT SUM(rf.amount) FROM refund rf WHERE rf.order_id=o.id AND rf.status=3),0)) - COALESCE(o.delivery_fee,0),0) AS net,
                    SUM(i.subtotal) OVER (PARTITION BY o.id ORDER BY i.id) AS running,
                    SUM(i.subtotal) OVER (PARTITION BY o.id) AS gross
             FROM `order` o JOIN order_item i ON i.order_id=o.id

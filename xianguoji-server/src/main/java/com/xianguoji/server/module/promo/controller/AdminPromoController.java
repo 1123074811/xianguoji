@@ -82,8 +82,11 @@ public class AdminPromoController {
 
     @Operation(summary = "新增优惠券")
     @PostMapping("/coupon")
-    @AdminRequired
-    public R<Void> addCoupon(@RequestBody Coupon dto) {
+    @AdminRequired(roles={"owner","admin"})
+    public R<Void> addCoupon(@jakarta.validation.Valid @RequestBody Coupon dto) {
+        dto.setReceivedCount(null);
+        dto.setUsedCount(null);
+        dto.setId(null);
         if (!CouponPolicy.validAmount(dto.getType(), dto.getAmount())) {
             throw new BizException(ResultCode.PARAM_ERROR, "面额须为正数，折扣率须小于1，最多两位小数");
         }
@@ -96,8 +99,10 @@ public class AdminPromoController {
 
     @Operation(summary = "更新优惠券")
     @PutMapping("/coupon/{id}")
-    @AdminRequired
-    public R<Void> updateCoupon(@PathVariable Long id, @RequestBody Coupon dto) {
+    @AdminRequired(roles={"owner","admin"})
+    public R<Void> updateCoupon(@PathVariable Long id, @jakarta.validation.Valid @RequestBody Coupon dto) {
+        dto.setReceivedCount(null);
+        dto.setUsedCount(null);
         Coupon old = couponMapper.selectById(id);
         if (old == null) throw new BizException(ResultCode.NOT_FOUND);
         if ((dto.getType() != null || dto.getAmount() != null) && !CouponPolicy.validAmount(
@@ -115,7 +120,7 @@ public class AdminPromoController {
 
     @Operation(summary = "删除优惠券")
     @DeleteMapping("/coupon/{id}")
-    @AdminRequired
+    @AdminRequired(roles={"owner","admin"})
     public R<Void> deleteCoupon(@PathVariable Long id) {
         Coupon old = couponMapper.selectById(id);
         couponMapper.deleteById(id);
@@ -141,8 +146,8 @@ public class AdminPromoController {
 
     @Operation(summary = "新增满减规则")
     @PostMapping("/promotion-rule")
-    @AdminRequired
-    public R<Void> addRule(@RequestBody PromotionRule dto) {
+    @AdminRequired(roles={"owner","admin"})
+    public R<Void> addRule(@jakarta.validation.Valid @RequestBody PromotionRule dto) {
         promotionRuleMapper.insert(dto);
         if (dto.getStatus() != null && dto.getStatus() == 0) {
             notifyRuleEnded(dto);
@@ -152,8 +157,8 @@ public class AdminPromoController {
 
     @Operation(summary = "更新满减规则")
     @PutMapping("/promotion-rule/{id}")
-    @AdminRequired
-    public R<Void> updateRule(@PathVariable Long id, @RequestBody PromotionRule dto) {
+    @AdminRequired(roles={"owner","admin"})
+    public R<Void> updateRule(@PathVariable Long id, @jakarta.validation.Valid @RequestBody PromotionRule dto) {
         PromotionRule old = promotionRuleMapper.selectById(id);
         dto.setId(id);
         promotionRuleMapper.updateById(dto);
@@ -165,7 +170,7 @@ public class AdminPromoController {
 
     @Operation(summary = "删除满减规则")
     @DeleteMapping("/promotion-rule/{id}")
-    @AdminRequired
+    @AdminRequired(roles={"owner","admin"})
     public R<Void> deleteRule(@PathVariable Long id) {
         PromotionRule old = promotionRuleMapper.selectById(id);
         promotionRuleMapper.deleteById(id);
@@ -204,8 +209,14 @@ public class AdminPromoController {
 
     @Operation(summary = "新增拼团活动")
     @PostMapping("/group-buy")
-    @AdminRequired
-    public R<Void> addGroupBuy(@RequestBody GroupBuyActivity dto) {
+    @AdminRequired(roles={"owner","admin"})
+    public R<Void> addGroupBuy(@jakarta.validation.Valid @RequestBody GroupBuyActivity dto) {
+        dto.setTotalJoinCount(null);
+        dto.setSuccessCount(null);
+        dto.setId(null);
+        if (dto.getProductId()==null || dto.getSkuId()==null || dto.getGroupPrice()==null ||
+                dto.getGroupSize()==null || dto.getStartTime()==null || dto.getEndTime()==null)
+            return R.fail(4000,"请补全拼团商品、规格、价格、人数与时间");
         groupBuyActivityMapper.insert(dto);
         if (dto.getStatus() != null && dto.getStatus() == 0) {
             notifyGroupBuyEnded(dto);
@@ -215,8 +226,10 @@ public class AdminPromoController {
 
     @Operation(summary = "更新拼团活动")
     @PutMapping("/group-buy/{id}")
-    @AdminRequired
-    public R<Void> updateGroupBuy(@PathVariable Long id, @RequestBody GroupBuyActivity dto) {
+    @AdminRequired(roles={"owner","admin"})
+    public R<Void> updateGroupBuy(@PathVariable Long id, @jakarta.validation.Valid @RequestBody GroupBuyActivity dto) {
+        dto.setTotalJoinCount(null);
+        dto.setSuccessCount(null);
         GroupBuyActivity old = groupBuyActivityMapper.selectById(id);
         dto.setId(id);
         groupBuyActivityMapper.updateById(dto);
@@ -228,7 +241,7 @@ public class AdminPromoController {
 
     @Operation(summary = "删除拼团活动")
     @DeleteMapping("/group-buy/{id}")
-    @AdminRequired
+    @AdminRequired(roles={"owner","admin"})
     public R<Void> deleteGroupBuy(@PathVariable Long id) {
         GroupBuyActivity old = groupBuyActivityMapper.selectById(id);
         groupBuyActivityMapper.deleteById(id);

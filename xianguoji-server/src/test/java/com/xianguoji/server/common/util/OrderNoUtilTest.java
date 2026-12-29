@@ -18,8 +18,8 @@ class OrderNoUtilTest {
         String orderNo = OrderNoUtil.gen();
 
         assertNotNull(orderNo);
-        assertEquals(16, orderNo.length()); // yyMMddHHmmss(12) + 6位随机数
-        assertTrue(orderNo.matches("\\d{16}"));
+        assertEquals(18, orderNo.length()); // yyMMddHHmmss(12) + 6位随机数
+        assertTrue(orderNo.matches("\\d{18}"));
     }
 
     /**
@@ -30,8 +30,8 @@ class OrderNoUtilTest {
         String refundNo = OrderNoUtil.genRefundNo();
 
         assertNotNull(refundNo);
-        assertEquals(18, refundNo.length()); // RF + yyMMddHHmmss(12) + 6位随机数
-        assertTrue(refundNo.matches("RF\\d{16}"));
+        assertEquals(20, refundNo.length()); // RF + yyMMddHHmmss(12) + 6位随机数
+        assertTrue(refundNo.matches("RF\\d{18}"));
     }
 
     /**

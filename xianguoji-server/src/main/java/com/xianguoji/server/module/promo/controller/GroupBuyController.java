@@ -49,21 +49,26 @@ public class GroupBuyController {
         return R.ok(groupBuyService.getInstanceDetail(instanceId));
     }
 
+    @GetMapping("/api/pub/group-buy/quote/{id}")
+    public R<Map<String,Object>> quote(@PathVariable Long id, @RequestParam int deliveryType) {
+        return R.ok(groupBuyService.quote(id,deliveryType));
+    }
+
     @Operation(summary = "开团")
     @PostMapping("/api/u/group-buy/launch")
     @LoginRequired
     public R<Map<String, Object>> launch(@Valid @RequestBody GroupBuyLaunchDto dto) {
         Long instanceId = groupBuyService.launch(LoginContext.uid(), dto);
         GroupBuyInstanceVO vo = groupBuyService.getInstanceDetail(instanceId);
-        return R.ok(Map.of("instanceId", instanceId, "shareCode", vo.getShareCode() == null ? "" : vo.getShareCode()));
+        return R.ok(Map.of("instanceId", instanceId, "orderNo", groupBuyService.orderNumber(instanceId,LoginContext.uid()), "shareCode", vo.getShareCode() == null ? "" : vo.getShareCode()));
     }
 
     @Operation(summary = "参团")
     @PostMapping("/api/u/group-buy/{instanceId}/join")
     @LoginRequired
-    public R<Void> join(@PathVariable Long instanceId, @Valid @RequestBody GroupBuyJoinDto dto) {
+    public R<Map<String,Object>> join(@PathVariable Long instanceId, @Valid @RequestBody GroupBuyJoinDto dto) {
         groupBuyService.join(LoginContext.uid(), instanceId, dto);
-        return R.ok();
+        return R.ok(Map.of("orderNo",groupBuyService.orderNumber(instanceId,LoginContext.uid())));
     }
 
     @Operation(summary = "拼团详情")

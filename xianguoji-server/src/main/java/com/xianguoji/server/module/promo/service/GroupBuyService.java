@@ -23,6 +23,12 @@ public interface GroupBuyService {
 
     GroupBuyActivityVO getActivityByProduct(Long productId);
 
+    void lockForOrder(String orderNo);
+    void onPaid(Long instanceId);
+    void leave(Long instanceId, Long orderId, Long userId);
+    void requireSuccess(Long instanceId);
+    String orderNumber(Long instanceId,Long uid);
+    java.util.Map<String,Object> quote(Long activityId, int deliveryType);
     void scanExpiredInstances();
 
     void scanExpiredActivities();

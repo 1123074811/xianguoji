@@ -15,7 +15,7 @@ public interface GroupBuyActivityMapper extends BaseMapper<GroupBuyActivity> {
     @Select("""
         <script>
         SELECT a.id, a.product_id, a.sku_id, p.name AS product_name, p.main_image, a.group_price,
-               s.original_price, a.group_size, a.valid_hours, a.start_time, a.end_time,
+               s.spec_name, s.stock AS sku_stock, s.price AS single_price, s.original_price, a.group_size, a.valid_hours, a.start_time, a.end_time,
                COUNT(j.id) AS total_join_count, COUNT(DISTINCT CASE WHEN g.status=2 THEN g.id END) AS success_count,
                a.status, COUNT(DISTINCT CASE WHEN g.status=1 THEN g.id END) AS ongoing_count,
                COUNT(DISTINCT CASE WHEN g.status=2 THEN g.id END) AS instance_success_count,
