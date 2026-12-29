@@ -1,0 +1,20 @@
+app healthy
+intent healthy
+merchant healthy
+mysql healthy
+redis healthy
+user healthy
+xianguoji-user:buyer-test fcdc1e242549
+xianguoji-user:local fcdc1e242549
+xianguoji-server:buyer-test 77f308269dc2
+xianguoji-server:local 77f308269dc2
+xianguoji-server:before-home06 46833ab9addb
+xianguoji-user:before-home06 7ab4142120bc
+http://127.0.0.1:5173/ 200
+http://127.0.0.1:5173/static/orchard/fruit.webp 200
+http://127.0.0.1:5174/login 200
+http://127.0.0.1:18080/actuator/health 200 UP
+http://127.0.0.1:5173/api/pub/group-buy/page?page=1&size=6 200 total=0
+http://127.0.0.1:5173/api/pub/product/recommend 200
+group_buy_activity status count in_window
+0	5	0

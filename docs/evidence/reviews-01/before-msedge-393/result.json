@@ -1,0 +1,43 @@
+{
+  "browser": "159.0.4402.78",
+  "url": "http://127.0.0.1:5173/#/pagesA/goods-detail/index?id=3",
+  "width": "393",
+  "height": 852,
+  "errors": [],
+  "frames": [],
+  "httpErrors": [],
+  "first": [
+    {
+      "avatar": [
+        304.828125,
+        240
+      ],
+      "nameHeight": 50.28125,
+      "overflow": 58,
+      "time": "2026-04-30T22:00:00",
+      "overlap": false
+    },
+    {
+      "avatar": [
+        33.53125,
+        33.53125
+      ],
+      "nameHeight": 25.140625,
+      "overflow": 0,
+      "time": "2026-04-30T08:00:00",
+      "overlap": false
+    },
+    {
+      "avatar": [
+        304.828125,
+        240
+      ],
+      "nameHeight": 50.28125,
+      "overflow": 58,
+      "time": "2026-04-29T20:00:00",
+      "overlap": false
+    }
+  ],
+  "policy": "script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+  "extensionFiles": 0
+}

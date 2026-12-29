@@ -1,0 +1,68 @@
+{
+  "pending": {
+    "containsPaid": true,
+    "status": 1,
+    "payStatus": 1,
+    "visible": [
+      "待接单"
+    ],
+    "stock": {
+      "product": 8,
+      "sku": 8,
+      "redis": 8
+    }
+  },
+  "tabs_exception": {
+    "error": "Error"
+  },
+  "draft": {
+    "developmentToast": true,
+    "saveRequests": 0,
+    "valueAfterReload": ""
+  },
+  "launch": {
+    "orders": [
+      "0\t0"
+    ],
+    "stock": {
+      "product": 8,
+      "sku": 7,
+      "redis": 7
+    }
+  },
+  "share_exception": {
+    "error": "TimeoutError"
+  },
+  "group": {
+    "instanceStatus": 2,
+    "orders": [
+      "0\t0",
+      "0\t0"
+    ],
+    "stock": {
+      "product": 8,
+      "sku": 6,
+      "redis": 6
+    },
+    "label": ""
+  },
+  "groupList": {
+    "labels": [
+      "正在拼团"
+    ],
+    "payNow": 1
+  },
+  "cancel": {
+    "instanceStatus": 2,
+    "size": 2,
+    "orders": [
+      "6\t0",
+      "0\t0"
+    ],
+    "stock": {
+      "product": 7,
+      "sku": 7,
+      "redis": 7
+    }
+  }
+}

@@ -1,0 +1,99 @@
+鲜果记 · 闭环修复实测摘要
+基线 Git 54bd332 + 工作区，日志为本地构建和隔离 Compose 实际输出摘录。
+
+user-front / npm test  Tests  49 passed (49)
+merchant-front / npm test  Tests  39 passed (39)
+user-front / npm run build:h5  DONE  Build complete.
+user-front / npm run build:mp-weixin  DONE  Build complete.
+merchant-front / npm run build -- --outDir dist/docker  ✓ built in 4.58s
+xianguoji-server / mvn -B -DskipTests package  BUILD SUCCESS
+mvn -B -Dtest=DeliveryWindowsTest,GroupBuyServiceTest,PromoServiceImplTest,StockRedisHelperTest test  Tests run: 39, Failures: 0, Errors: 0, Skipped: 0
+H5 构建存在静态资源运行时解析提示和 Sass 弃用提示。
+
+flow39 scripts/docker-e2e.py 40 checks (包含跨套件重复场景)
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS browser coupon: claim -> profile (5 aligned panels) -> owned -> shop
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS stale quote rejected, stock, coupon and cart preserved
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS browser: guest product details and reload
+PASS browser: membership, points store and settings
+PASS browser: buyer refund submitted
+PASS browser: campaign, chat and paid item revenue
+PASS goods inventory column and database both 8 before refund approval
+PASS browser: payment state from server overrides status=success after refund
+PASS browser: merchant approval and buyer sees refunded
+PASS order state 8 pay status 2
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+PASS buyer device, history disabled and review followup
+PASS price and restock alerts exactly once, pause and resume
+PASS rejected refund restores order, resubmission with attachment has a new number
+PASS partial refund 6.66, paid 21, item net 13.34, invoice 14.34 and duplicate approval
+PASS 613 growth, 513 points, one coupon for repeated redemption
+PASS pickup reschedule and delivery issue, reply and notification once, order status preserved
+PASS ticket, merchant reply and user rating
+PASS browser: pickup code, request, merchant inbox, reply, verification and buyer sees completed
+PASS browser: interrupted quote blocks submit, retry returns total 24.00
+PASS browser: checkout, select store, coupon, submit, mock pay 17, cart emptied, stock 8
+PASS pickup code buyer only, no direct confirmation, wrong code blocked, one completion, replay rejected
+PASS mock phone rebind, closure and refusal with pending orders
+PASS withdrawal clears sessions and stops alerts and history
+
+integration38 scripts/docker-e2e.py 35 checks (包含跨套件重复场景)
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS stale quote rejected, stock, coupon and cart preserved
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS order state 7 pay status 1
+PASS order state 8 pay status 2
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+PASS buyer device, history disabled and review followup
+PASS price and restock alerts exactly once, pause and resume
+PASS rejected refund restores order, resubmission with attachment has a new number
+PASS partial refund 6.66, paid 21, item net 13.34, invoice 14.34 and duplicate approval
+PASS 613 growth, 513 points, one coupon for repeated redemption
+PASS pickup reschedule and delivery issue, reply and notification once, order status preserved
+PASS ticket, merchant reply and user rating
+PASS pickup code buyer only, no direct confirmation, wrong code blocked, one completion, replay rejected
+PASS buyer cancellation unpaid order, inventory restored in SQL and Redis, coupon available
+PASS scheduled timeout unpaid order, inventory restored in SQL and Redis, coupon available
+PASS dated slot, stale and out-of-zone rejection, 20 + 4 fee, delivered, stock 8 SQL and Redis
+PASS mock phone rebind, closure and refusal with pending orders
+PASS withdrawal clears sessions and stops alerts and history
+PASS 503 retry, business error quarantine after 3 attempts, pending=0
+PASS prod default rejects mock SMS send, login and admin reset
+
+verify04 27 组结果，未出现脚本异常
+quantity, pending, tabs, draft, member, launch, message, messageRoute, groupEntry, hash, group, groupList, cancel, future, expired, activeEarlyAcceptance, paidGroup, proof, invoice, redemption, partial, exchangeRejected, replacement, shipping, ticketsPages, billsPages, memberPages
+
+extra02 5 组结果，未出现脚本异常
+disband, multiple, ui, ledger, lastUnit
+
+expiry01 1 组结果，未出现脚本异常
+expiry

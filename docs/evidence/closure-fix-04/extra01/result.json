@@ -1,0 +1,41 @@
+{
+  "disband": {
+    "disabledAndEndedBlocked": true,
+    "orders": [
+      "6\t0",
+      "8\t2"
+    ],
+    "refunds": 1,
+    "stock": {
+      "product": 8,
+      "sku": 8,
+      "redis": 8
+    }
+  },
+  "multiple": {
+    "paid": "24.00",
+    "refunds": [
+      "10.00",
+      "10.00"
+    ],
+    "remaining": 0,
+    "status": 5,
+    "stock": {
+      "product": 6,
+      "sku": 6,
+      "redis": 6
+    }
+  },
+  "ui": {
+    "formed": true,
+    "orders": [
+      "1\t1",
+      "1\t1"
+    ],
+    "stock": {
+      "product": 4,
+      "sku": 4,
+      "redis": 4
+    }
+  }
+}

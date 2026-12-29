@@ -27,6 +27,7 @@ npm-debug.log*
 
 # Cache
 .cache/
+__pycache__/
 .temp/
 
 # Java / Maven

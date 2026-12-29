@@ -1,0 +1,21 @@
+app healthy
+intent healthy
+merchant healthy
+mysql healthy
+redis healthy
+user healthy
+xianguoji-server:buyer-test 825bb1cd90ce
+xianguoji-server:local 825bb1cd90ce
+xianguoji-merchant:buyer-test f5e2c3520295
+xianguoji-merchant:local f5e2c3520295
+xianguoji-user:buyer-test 7ab4142120bc
+xianguoji-user:local 7ab4142120bc
+xianguoji-server:before-input05 a9d630f07b66
+xianguoji-merchant:before-input05 af0688540976
+xianguoji-user:before-input05 fc98b0351b18
+http://127.0.0.1:5173/ 200
+http://127.0.0.1:5174/login 200
+http://127.0.0.1:18080/actuator/health 200 UP
+http://127.0.0.1:5173/api/pub/product/page?page=1&size=1 200 code=0
+Demo addresses  defaults  demo_tags  matching_store_coordinates
+1	1	1	1

@@ -1,0 +1,16 @@
+{
+  "expiry": {
+    "orders": [
+      "6\t0",
+      "8\t2"
+    ],
+    "refunds": 1,
+    "amount": 8,
+    "stock": {
+      "product": 8,
+      "sku": 8,
+      "redis": 8
+    },
+    "size": 0
+  }
+}

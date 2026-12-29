@@ -1,0 +1,32 @@
+{
+  "plus": {
+    "path": "/pages/index/index",
+    "errors": [],
+    "posts": 0
+  },
+  "bag": {
+    "posts": [
+      {
+        "skuId": 3,
+        "quantity": 2
+      }
+    ],
+    "qty": 2,
+    "soldBlocked": true,
+    "limit": 3
+  },
+  "detail": {
+    "productPage": true,
+    "quantity": 2,
+    "cartUnchanged": true
+  },
+  "group": {
+    "quote": 15,
+    "spec": "1kg",
+    "console": []
+  },
+  "launch": {
+    "paid": 15,
+    "orders": 1
+  }
+}

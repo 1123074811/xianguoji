@@ -1,0 +1,70 @@
+{
+  "form": {
+    "phoneLength": 11,
+    "posts": 0,
+    "pageErrors": []
+  },
+  "phone26": {
+    "status": 400,
+    "code": 4000,
+    "saved": 0
+  },
+  "saved": {
+    "count": 1,
+    "default": 1,
+    "posts": 1
+  },
+  "badAddress": {
+    "invalidCreate": 12,
+    "invalidUpdate": 12,
+    "unchanged": true
+  },
+  "edit": {
+    "apostrophe": true,
+    "detail128": true,
+    "clearCoordinates": true
+  },
+  "default": {
+    "switched": true,
+    "reassignedOnDelete": true
+  },
+  "fields": 8,
+  "network": {
+    "pageBounds": true,
+    "unauthenticated": 401,
+    "unlistedOrigin": 403,
+    "body513KiB": 413,
+    "htmlPolicy": true,
+    "noStore": true
+  },
+  "merchant": {
+    "invalidProduct": 3,
+    "richText": true
+  },
+  "merchantLimits": 4,
+  "merchantUi": {
+    "account": 32,
+    "coupon": 64,
+    "product": 128,
+    "richText": true
+  },
+  "upload": {
+    "png": true,
+    "inconsistentMimeRejected": true
+  },
+  "fractionalInteger": {
+    "status": 400,
+    "code": 4000
+  },
+  "exit": {
+    "otherAccess": 401,
+    "otherRefresh": 200,
+    "logoutRefresh": 200
+  },
+  "staff": {
+    "ownInfo": true,
+    "inventoryDenied": true,
+    "disabledSessionRejected": true,
+    "disabledRefreshRejected": true
+  }
+}

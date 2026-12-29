@@ -1,0 +1,6 @@
+app healthy
+intent healthy
+merchant healthy
+mysql healthy
+redis healthy
+user healthy

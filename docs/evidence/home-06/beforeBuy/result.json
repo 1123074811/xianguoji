@@ -1,0 +1,17 @@
+{
+  "plus": {
+    "path": "/pagesA/goods-detail/index?id=1",
+    "errors": [],
+    "posts": 0
+  },
+  "buy": {
+    "path": "/pagesB/checkout/index?cartItemIds=17",
+    "cartPosts": [
+      {
+        "skuId": 2,
+        "quantity": 1
+      }
+    ],
+    "items": 1
+  }
+}

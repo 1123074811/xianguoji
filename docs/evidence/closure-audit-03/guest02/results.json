@@ -1,0 +1,111 @@
+{
+  "login": [
+    "申请商户入驻",
+    "隐私政策",
+    "服务条款",
+    "系统反馈"
+  ],
+  "forgot-password": [
+    "隐私政策",
+    "服务条款",
+    "系统反馈"
+  ],
+  "category1": {
+    "images": [],
+    "active": "进口鲜果",
+    "goods": [
+      "智利进口车厘子 JJJ级",
+      "云南蓝莓大果",
+      "新西兰奇异果",
+      "小蜜蜂蓝莓"
+    ]
+  },
+  "category2": {
+    "images": [],
+    "active": "精品礼盒",
+    "goods": [
+      "精品水果礼盒"
+    ]
+  },
+  "category0": {
+    "images": [],
+    "active": "时令热销",
+    "goods": [
+      "丹东99草莓",
+      "海南金煌芒果",
+      "水蜜桃"
+    ]
+  },
+  "fast-switch": {
+    "images": [
+      [
+        true,
+        800
+      ]
+    ],
+    "active": "精品礼盒",
+    "goods": [
+      "智利进口车厘子 JJJ级",
+      "云南蓝莓大果",
+      "新西兰奇异果",
+      "小蜜蜂蓝莓"
+    ]
+  },
+  "images": [
+    {
+      "title": "丹东99草莓",
+      "pixels": null,
+      "art": true
+    },
+    {
+      "title": "智利进口车厘子 JJJ级",
+      "pixels": null,
+      "art": true
+    },
+    {
+      "title": "海南金煌芒果",
+      "pixels": null,
+      "art": true
+    },
+    {
+      "title": "赣南脐橙",
+      "pixels": null,
+      "art": true
+    },
+    {
+      "title": "云南蓝莓大果",
+      "pixels": null,
+      "art": true
+    },
+    {
+      "title": "芒果班戟",
+      "pixels": 800,
+      "art": false
+    },
+    {
+      "title": "每日坚果混合装 30包",
+      "pixels": 800,
+      "art": false
+    },
+    {
+      "title": "新西兰奇异果",
+      "pixels": 800,
+      "art": false
+    },
+    {
+      "title": "有机小番茄",
+      "pixels": 800,
+      "art": false
+    },
+    {
+      "title": "农家土鸡蛋 30枚",
+      "pixels": null,
+      "art": false
+    },
+    {
+      "title": "榴莲千层蛋糕",
+      "pixels": null,
+      "art": false
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+app healthy
+intent healthy
+merchant healthy
+mysql healthy
+redis healthy
+user healthy
+xianguoji-user:local 8b6208f0eaad
+xianguoji-user:before-reviews01 fcdc1e242549
+http://127.0.0.1:5173/ 200
+http://127.0.0.1:5173/api/pub/review/product/3?size=3&page=1 200
+http://127.0.0.1:5173/api/pub/review/product/3?size=3&page=2 200
+http://127.0.0.1:18080/actuator/health 200

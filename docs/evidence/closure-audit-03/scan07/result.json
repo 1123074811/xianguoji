@@ -1,0 +1,130 @@
+{
+  "pending": {
+    "containsPaid": true,
+    "status": 1,
+    "payStatus": 1,
+    "visible": [
+      "待接单"
+    ],
+    "stock": {
+      "product": 8,
+      "sku": 8,
+      "redis": 8
+    }
+  },
+  "tabs": {
+    "active": "已完成",
+    "visible": [
+      "待接单"
+    ],
+    "completed": 0
+  },
+  "quantity": {
+    "quantity": 2,
+    "text": [
+      "共 1 件商品 实付"
+    ]
+  },
+  "draft": {
+    "developmentToast": true,
+    "saveRequests": 0,
+    "valueAfterReload": ""
+  },
+  "launch": {
+    "orders": [
+      "0\t0"
+    ],
+    "stock": {
+      "product": 8,
+      "sku": 7,
+      "redis": 7
+    }
+  },
+  "message": {
+    "exists": true,
+    "rendered": 0,
+    "missing": true,
+    "detailRequests": 0
+  },
+  "groupEntry": {
+    "detailRequests": 0,
+    "actual": 1,
+    "visible": "参团成员（0/0）",
+    "copyButton": 0
+  },
+  "plain": {
+    "landingHash": "/pages/index/index",
+    "invitePage": 0,
+    "detailRequests": 0,
+    "showsProduct": [],
+    "shareValid": true
+  },
+  "hash": {
+    "landingHash": "/pagesC/group-buy/share",
+    "invitePage": 1,
+    "detailRequests": 0,
+    "showsProduct": [
+      "拼团商品"
+    ],
+    "shareValid": true
+  },
+  "group": {
+    "instanceStatus": 2,
+    "orders": [
+      "0\t0",
+      "0\t0"
+    ],
+    "stock": {
+      "product": 8,
+      "sku": 6,
+      "redis": 6
+    },
+    "label": ""
+  },
+  "groupList": {
+    "labels": [
+      "正在拼团"
+    ],
+    "payNow": 1
+  },
+  "cancel": {
+    "instanceStatus": 2,
+    "size": 2,
+    "orders": [
+      "6\t0",
+      "0\t0"
+    ],
+    "stock": {
+      "product": 7,
+      "sku": 7,
+      "redis": 7
+    }
+  },
+  "future": {
+    "accepted": true,
+    "beforeStart": "1"
+  },
+  "expired": {
+    "profileCount": 1,
+    "usable": 0,
+    "expired": 1
+  },
+  "activeEarlyAcceptance": {
+    "size": 1,
+    "target": 2,
+    "instance": 1,
+    "orderStatus": 2
+  },
+  "afterSale_exception": {
+    "error": "HTTPError",
+    "step": 171
+  },
+  "shipping": {
+    "baseFee": "4.00",
+    "freeThreshold": "39.00",
+    "deliveryType": 1,
+    "goods": "8.00",
+    "pay": "8.00",
+    "fee": "0.00"
+  }
+}

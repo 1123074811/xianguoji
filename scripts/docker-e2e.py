@@ -65,6 +65,7 @@ services:
     environment:
       TZ: Asia/Shanghai
       SPRING_PROFILES_ACTIVE: prod
+      BUYER_ALERT_DELAY_MS: "900"
       XIANGUOJI_DEMO_ENABLED: "true"
       SPRING_APPLICATION_JSON: '{"xianguoji":{"init-admin":{"enabled":true},"sms":{"provider":"mock"}}}'
       ADMIN_INIT_PASSWORD: ${TEST_PASSWORD}
@@ -136,10 +137,61 @@ def api(path, data=None, token=None):
     return result.get('data')
 
 
+def use_test_buyer(buyer,user):
+    import base64
+    mask = 'xgj2025'
+    encoded = base64.b64encode(bytes(ord(c)^ord(mask[i%len(mask)]) for i,c in enumerate(user))).decode()
+    buyer.evaluate("t => localStorage.setItem('token',t)",encoded)
+
+def browser_coupon(user):
+    """Use the isolated stack's seeded coupon for the subsequent checkout."""
+    from playwright.sync_api import sync_playwright
+    user_url = 'http://' + compose('port','user','80')
+    assert user_url.startswith('http://127.0.0.1:')
+    output = ROOT / 'docs' / 'evidence' / os.environ.get('EVIDENCE_RUN', PROJECT)
+    evidence = os.environ.get('TEST_EVIDENCE') == '1'
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            buyer = browser.new_page(viewport={'width':393, 'height':852})
+            buyer.set_default_timeout(12000)
+            buyer.goto(user_url + '/')
+            buyer.wait_for_url('**/pages/index/index**')
+            use_test_buyer(buyer,user)
+            buyer.reload()
+            ticket = buyer.locator('.claim-ticket').first
+            ticket.wait_for()
+            assert '8.5折' in ticket.inner_text()
+            assert ticket.bounding_box()['y'] + ticket.bounding_box()['height'] < buyer.locator('.tab-bar').bounding_box()['y']
+            with buyer.expect_response('**/api/u/coupon/1/receive') as result:
+                ticket.locator('.claim').click()
+            assert result.value.ok
+            buyer.get_by_text('已领取',exact=True).first.wait_for()
+            buyer.locator('.tab-bar').get_by_text('我的',exact=True).click()
+            buyer.locator('.wallet').get_by_text('1',exact=True).wait_for()
+            buyer.wait_for_load_state('networkidle')
+            widths = buyer.locator('.panel').evaluate_all('(els) => els.map(el=>el.clientWidth)')
+            assert len(widths) == 5 and len(set(widths)) == 1, widths
+            if evidence:
+                output.mkdir(exist_ok=True,parents=True)
+                buyer.wait_for_timeout(1700)
+                buyer.screenshot(path=output/'profile-member.png',mask=[buyer.locator('.who .name')],mask_color='#d3e9de')
+            buyer.locator('.wallet').click()
+            buyer.locator('.tab-item.active').get_by_text('已领取',exact=True).wait_for()
+            buyer.get_by_text('Test coupon',exact=True).first.wait_for()
+            if evidence:
+                buyer.wait_for_load_state('networkidle')
+                buyer.screenshot(path=output/'coupon-owned.png')
+            buyer.get_by_text('去使用',exact=True).first.click()
+            buyer.wait_for_url('**/pages/index/index**')
+            buyer.locator('.hero').wait_for()
+            print('PASS browser coupon: claim -> profile (5 aligned panels) -> owned -> shop',flush=True)
+        finally:
+            browser.close()
+
 def browser_refund(no, user, staff_login):
     """Drive both clients with their test sessions. Never send an API request to the review database."""
     from playwright.sync_api import sync_playwright
-    import base64
     from urllib.parse import urlsplit
     user_url = 'http://' + compose('port','user','80')
     staff_url = 'http://' + compose('port','merchant','80')
@@ -172,19 +224,33 @@ def browser_refund(no, user, staff_login):
             if evidence:
                 buyer.screenshot(path=output/'detail.png')
             print('PASS browser: guest product details and reload', flush=True)
-            mask = 'xgj2025'
-            encoded = base64.b64encode(bytes(ord(c)^ord(mask[i%len(mask)]) for i,c in enumerate(user))).decode()
-            buyer.evaluate("t => localStorage.setItem('token',t)",encoded)
+            use_test_buyer(buyer,user)
             result_url = user_url + '/#/pagesB/payment-result/index?status=success&orderNo=' + no
             buyer.goto(result_url)
             buyer.reload()
             buyer.get_by_text('模拟支付成功',exact=True).wait_for()
             assert buyer.locator('.price-box .price').inner_text() == '17.00'
+            assert buyer.locator('.result-container .header-nav').count()==0
             if evidence:
                 buyer.screenshot(path=output/'payment.png')
+            for scene, route, label in [
+                ('member','buyer/index?tab=member','成长与权益'),
+                ('points','buyer/index?tab=points','我的券包'),
+                ('settings','settings/index','通知与隐私')]:
+                buyer.goto(user_url + '/#/pagesC/'+route)
+                buyer.reload()
+                buyer.get_by_text(label).first.wait_for()
+                buyer.wait_for_timeout(400)
+                if evidence:
+                    buyer.screenshot(path=output/(scene+'.png'))
+            print('PASS browser: membership, points store and settings',flush=True)
             buyer.goto(user_url + '/#/pagesB/order-detail/index?orderNo='+no)
             buyer.reload()
+            assert buyer.get_by_text('订单详情',exact=True).count()==1
             buyer.get_by_text('申请售后', exact=True).first.click()
+            if evidence:
+                buyer.locator('.refund-sheet').wait_for()
+                buyer.screenshot(path=output/'apply.png')
             with buyer.expect_response(lambda r: r.url.endswith('/api/u/refund')) as response:
                 buyer.get_by_text('提交申请', exact=True).last.click()
             assert response.value.status == 200, (response.value.status, response.value.text()[:100])
@@ -302,12 +368,17 @@ def checkout():
                  'stat/analysis/revenue-trend?months=0','stat/top-products?limit=-1'):
         try:
             api('admin/'+path,token=staff)
+        except HTTPError as exc:
+            assert exc.code==400 and json.load(exc)['code']==4000
         except RuntimeError as exc:
             assert ': 4000 ' in str(exc)
         else:
             raise AssertionError('Missing range check: '+path)
     print('PASS analytics: empty orders, masked phone, empty page and range validation',flush=True)
-    api('u/coupon/1/receive', {}, user)
+    if browser_mode:
+        browser_coupon(user)
+    else:
+        api('u/coupon/1/receive', {}, user)
     claim = api('u/coupon/list?status=0', token=user)[0]
     redis('SET','xgj:stock:sku:2','10')
     api('u/cart', {'skuId':2,'quantity':2}, user)
@@ -320,7 +391,18 @@ def checkout():
     assert Decimal(quote['goodsAmount']) == 20 and Decimal(quote['couponAmount']) == 3
     assert Decimal(quote['payAmount']) == 17
     print('PASS coupon, cart, quote: 20 - 3 = 17',flush=True)
-    no = api('u/order/submit',dict(dto,payMethod='mock'),user)['orderNo']
+    try:
+        api('u/order/submit',dict(dto,payMethod='mock',expectedAmount=16),user)
+        raise AssertionError('accepted stale amount')
+    except HTTPError as exc:
+        assert exc.code == 400 and json.load(exc)['code']==4090
+    except RuntimeError as exc:
+        assert '4090' in str(exc), str(exc)
+    assert sql("SELECT stock FROM product_sku WHERE id=2")=='10'
+    assert sql("SELECT status FROM user_coupon")=='0'
+    assert api('u/cart/list',token=user)['items'][0]['id']==item['id']
+    print('PASS stale quote rejected, stock, coupon and cart preserved',flush=True)
+    no = api('u/order/submit',dict(dto,payMethod='mock',expectedAmount=17),user)['orderNo']
     order = 'u/order/' + no
     def state(status, paid):
         obj = api(order,token=user)
@@ -457,6 +539,319 @@ def checkout():
         assert '优惠金额'.encode() in sheet + strings and book.testzip() is None
     print('PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet',flush=True)
     print('PASS refund 17, duplicate approval, stock, sales, coupon and transition history',flush=True)
+
+    buyer_checks(user,staff)
+    sql("UPDATE `order` SET pickup_point_id=1,pickup_code='123456' WHERE order_no='SERVICE4'")
+    pickup='u/order/SERVICE4'
+    buyer_order=api(pickup,token=user)
+    assert buyer_order['pickupPoint']['name']=='Test pickup' and buyer_order['pickupCode']=='123456'
+    assert not api('admin/order/SERVICE4',token=staff).get('pickupCode')
+    orders=api('admin/order/page',token=staff)['list']
+    assert any(x['orderNo']=='SERVICE4' for x in orders) and all(not x.get('pickupCode') for x in orders)
+    rejected(pickup+'/confirm',{},user,6002)
+    verify='admin/order/SERVICE4/pickup-verify'
+    rejected(verify,dict(pickupCode='123455'),staff,4001)
+    assert api(pickup,token=user)['status']==4
+    if browser_mode:
+        browser_pickup(user,staff_login)
+    else:
+        api(verify,dict(pickupCode=buyer_order['pickupCode']),staff)
+    rejected(verify,dict(pickupCode=buyer_order['pickupCode']),staff,6002)
+    done=api(pickup,token=user)
+    assert done['status']==5 and done['finishedAt'] and not done.get('pickupCode')
+    assert sql("SELECT COUNT(*) FROM order_status_log l JOIN `order` o ON o.id=l.order_id WHERE o.order_no='SERVICE4' AND l.to_status=5")=='1'
+    print('PASS pickup code buyer only, no direct confirmation, wrong code blocked, one completion, replay rejected',flush=True)
+    if not browser_mode:
+        timeout_checks(user)
+        delivery_checks(user,staff)
+    account_checks(user)
+
+def rejected(path,data,token,code):
+    try:
+        api(path,data,token)
+        raise AssertionError('unexpected success '+path)
+    except HTTPError as exc:
+        body=json.load(exc)
+        assert exc.code==400 and body['code']==code,(exc.code,body['code'],path)
+
+def delivery_checks(user,staff):
+    sql("""
+        UPDATE delivery_setting SET time_slots=JSON_ARRAY(JSON_OBJECT('label','明日上午','start','09:00','end','12:00')),
+        service_area=JSON_OBJECT('center',JSON_ARRAY(120,30),'radius',2000) WHERE id=1;
+        INSERT INTO user_address(id,user_id,consignee,phone,province,city,district,detail,longitude,latitude)
+        VALUES(1,(SELECT MIN(id) FROM user),'Test','','','','','Test address',120,30),
+              (2,(SELECT MIN(id) FROM user),'Test','','','','','Far address',121,30);
+    """)
+    slots=api('pub/delivery-setting')['availableSlots']
+    tomorrow=sql("SELECT DATE_FORMAT(NOW()+INTERVAL 1 DAY,'%Y-%m-%d')")
+    assert slots==[tomorrow+' 09:00–12:00'],slots
+    api('u/cart',dict(skuId=2,quantity=2),user)
+    item=api('u/cart/list',token=user)['items'][0]
+    dto=dict(deliveryType=1,addressId=1,cartItemIds=[item['id']],deliveryTime=slots[0],payMethod='mock')
+    quote=api('u/order/preview',dto,user)
+    assert quote['deliveryFee']==4 and quote['payAmount']==24
+    rejected('u/order/submit',dict(dto,addressId=2),user,4001)
+    rejected('u/order/submit',dict(dto,deliveryTime='2000-01-01 09:00–12:00'),user,4000)
+    assert sql('SELECT stock FROM product_sku WHERE id=2')=='10'
+    no=api('u/order/submit',dict(dto,expectedAmount=24),user)['orderNo']
+    order='u/order/'+no
+    assert api(order,token=user)['deliveryTime']==slots[0]
+    api(order+'/pay',{},user)
+    api('admin/order/'+no+'/accept',{},staff)
+    api('admin/order/'+no+'/ship',dict(deliveryType=2),staff)
+    assert api(order,token=user)['status']==3
+    api(order+'/confirm',{},user)
+    done=api(order,token=user)
+    assert done['status']==5 and done['payAmount']==24 and done['deliveryFee']==4
+    assert sql('SELECT stock FROM product_sku WHERE id=2')=='8' and redis('GET','xgj:stock:sku:2')=='8'
+    print('PASS dated slot, stale and out-of-zone rejection, 20 + 4 fee, delivered, stock 8 SQL and Redis',flush=True)
+
+def timeout_checks(user):
+    # Isolated fixture was repriced and restocked by the alert test.
+    sql("UPDATE product_sku SET price=10,stock=10 WHERE id=2")
+    redis('SET','xgj:stock:sku:2','10')
+    coupon=next(x for x in api('u/coupon/list?status=0',token=user) if x['couponId']==1)
+    for expired in (False,True):
+        api('u/cart',dict(skuId=2,quantity=2),user)
+        item=api('u/cart/list',token=user)['items'][0]
+        payload=dict(deliveryType=2,pickupPointId=1,cartItemIds=[item['id']],userCouponId=coupon['id'],
+                     expectedAmount=17,payMethod='mock')
+        no=api('u/order/submit',payload,user)['orderNo']
+        path='u/order/'+no
+        assert api(path,token=user)['status']==0
+        assert sql('SELECT stock FROM product_sku WHERE id=2')=='8'
+        assert sql('SELECT status FROM user_coupon WHERE coupon_id=1')=='1'
+        if expired:
+            sql(f"UPDATE `order` SET created_at=NOW()-INTERVAL 16 MINUTE WHERE order_no='{no}'")
+            for _ in range(75):
+                if api(path,token=user)['status']==6: break
+                time.sleep(1)
+        else:
+            api(path+'/cancel',{},user)
+        result=api(path,token=user)
+        assert result['status']==6 and result['payStatus']==0
+        assert sql('SELECT stock FROM product_sku WHERE id=2')=='10'
+        assert redis('GET','xgj:stock:sku:2')=='10'
+        assert sql('SELECT status FROM user_coupon WHERE coupon_id=1')=='0'
+        print('PASS', 'scheduled timeout' if expired else 'buyer cancellation',
+              'unpaid order, inventory restored in SQL and Redis, coupon available', flush=True)
+        if not expired: time.sleep(5)
+
+def account_checks(user):
+    try:
+        api('u/buyer/close',dict(text='确认注销'),user)
+        raise AssertionError('closed with pending orders')
+    except HTTPError as exc:
+        assert exc.code==400 and json.load(exc)['code']==4001
+    assert len(api('u/buyer/devices',token=user))==1
+    def login(number):
+        api('pub/auth/sms/send',dict(phone=number))
+        return api('pub/auth/login/sms',dict(phone=number,code='1234'))['token']
+    def revoked(session):
+        try:
+            api('u/buyer/devices',token=session)
+            raise AssertionError('revoked device accepted')
+        except HTTPError as exc:
+            assert exc.code==401
+    alternate=login('13800000002')
+    api('pub/auth/sms/send',dict(phone='13800000003'))
+    api('u/buyer/phone',dict(phone='13800000003',code='1234'),alternate)
+    assert sql("SELECT COUNT(*) FROM user WHERE phone='13800000003'")=='1'
+    api('u/buyer/close',dict(text='确认注销'),alternate)
+    revoked(alternate)
+    assert sql("SELECT COUNT(*) FROM user WHERE phone IS NULL AND status=0")=='1'
+    print('PASS mock phone rebind, closure and refusal with pending orders',flush=True)
+    api('u/buyer/withdraw',{},user)
+    revoked(user)
+    assert sql('SELECT COUNT(*) FROM buyer_session')=='0'
+    assert sql('SELECT COUNT(*) FROM buyer_preference WHERE alerts=0 AND history=0')=='1'
+    print('PASS withdrawal clears sessions and stops alerts and history',flush=True)
+
+def buyer_checks(user,staff):
+    def buyer(path,data=None):
+        return api('u/buyer/'+path,data,user)
+    assert buyer('member')['growth']==20
+    assert len(buyer('devices'))==1
+    buyer('settings',dict(alerts=False,history=False))
+    api('u/footprint/1',{},user)
+    assert sql("SELECT COUNT(*) FROM footprint")=='0'
+    review_id=api('pub/review/product/2')['list'][0]['id']
+    buyer('review/'+str(review_id),dict(text='Fresh'))
+    assert api('pub/review/product/2')['list'][0]['followup']=='Fresh'
+    print('PASS buyer device, history disabled and review followup',flush=True)
+    buyer('alerts',dict(skuId=2,enable=True))
+    sql("UPDATE product_sku SET price=9 WHERE id=2")
+    time.sleep(2)
+    assert len(buyer('alerts'))==1
+    buyer('settings',dict(alerts=True,history=True))
+    def wait_alert():
+        for _ in range(20):
+            if not buyer('alerts'): return
+            time.sleep(.35)
+        raise AssertionError('alert not delivered')
+    wait_alert()
+    sql("UPDATE product_sku SET stock=0 WHERE id=2")
+    buyer('alerts',dict(skuId=2,enable=True))
+    sql("UPDATE product_sku SET stock=1 WHERE id=2")
+    wait_alert()
+    assert sql("SELECT COUNT(*) FROM message WHERE link_url LIKE '%skuId=2' AND type=3")=='2'
+    print('PASS price and restock alerts exactly once, pause and resume',flush=True)
+    sql("UPDATE `order` SET pay_method='MOCK' WHERE id=101")
+    claim=dict(orderNo='RECONCILE',type=1,orderItemId=102,quantity=1,reason='Bad fruit')
+    first=api('u/refund',claim,user)['refundNo']
+    api('admin/refund/'+first+'/reject',dict(reason='Need evidence'),staff)
+    rejected=api('u/order/RECONCILE',token=user)
+    assert rejected['status']==5 and rejected['rejectReason']=='Need evidence'
+    assert buyer('member')['growth']==20
+    no=api('u/refund',dict(claim,reason='复核 · Bad fruit',images=['/static/images/logo.png']),user)['refundNo']
+    assert first!=no and api('admin/order/RECONCILE',token=staff)['refundImages']==['/static/images/logo.png']
+    print('PASS rejected refund restores order, resubmission with attachment has a new number',flush=True)
+    assert api('admin/order/RECONCILE',token=staff)['refundAmount']==Decimal('6.66')
+    for _ in range(2): api('admin/refund/'+no+'/approve',{},staff)
+    assert buyer('member')['growth']==13
+    assert buyer('bills')[0]['refunded']==Decimal('6.66')
+    assert sum(x['revenue'] for x in api('admin/stat/top-products',token=staff))==Decimal('13.34')
+    buyer('invoice/RECONCILE',dict(text='Test'))
+    assert api('admin/invoice',token=staff)[0]['amount']==Decimal('14.34')
+    api('admin/invoice/RECONCILE',dict(text='Done'),staff)
+    assert buyer('bills')[0]['reply']=='Done'
+    print('PASS partial refund 6.66, paid 21, item net 13.34, invoice 14.34 and duplicate approval',flush=True)
+    sql("INSERT INTO `order`(order_no,user_id,status,pay_status,delivery_type,goods_amount,pay_amount) VALUES('EARN',(SELECT MIN(id) FROM user),5,1,2,600,600)")
+    for _ in range(2): buyer('redeem',dict(index=0,requestKey='test-redemption'))
+    member=buyer('member')
+    assert (member['growth'],member['points'])==(613,513)
+    assert len(member['spent'])==1 and sql("SELECT COUNT(*) FROM user_coupon WHERE status=0 AND coupon_id<>1")=='1'
+    print('PASS 613 growth, 513 points, one coupon for repeated redemption',flush=True)
+
+    for status, mode in [(4,2),(3,1)]:
+        order='SERVICE'+str(status)
+        sql(f"INSERT INTO `order`(order_no,user_id,status,pay_status,delivery_type,goods_amount,pay_amount) VALUES('{order}',(SELECT MIN(id) FROM user),{status},1,{mode},8,8)")
+        for _ in range(2): api('u/order/'+order+'/fulfillment',dict(text='Test request'),user)
+        assert api('admin/order/requests',token=staff)[0]['orderNo']==order
+        for _ in range(2): api('admin/order/'+order+'/fulfillment',dict(text='Test reply'),staff)
+        assert api('admin/order/requests',token=staff)==[]
+        result=api('u/order/'+order,token=user)
+        assert result['status']==status and len(result['updates'])==2
+        assert not result['updates'][0]['requested'] and result['updates'][1]['requested']
+        assert sql(f"SELECT COUNT(*) FROM message WHERE link_url LIKE '%={order}'")=='1'
+    print('PASS pickup reschedule and delivery issue, reply and notification once, order status preserved',flush=True)
+    api('u/feedback',dict(type='other',content='Test feedback'),user)
+    tid=str(api('admin/tickets',token=staff)[0]['id'])
+    api('admin/tickets/'+tid,dict(text='Test solved'),staff)
+    assert not api('admin/tickets',token=staff)
+    buyer('tickets/'+tid+'/5',{})
+    ticket=buyer('tickets')[0]
+    assert ticket['rating']==5 and ticket['reply']=='Test solved' and ticket['status']==1
+    print('PASS ticket, merchant reply and user rating',flush=True)
+
+def browser_pickup(user, staff_login):
+    from playwright.sync_api import sync_playwright
+    user_url = 'http://' + compose('port','user','80')
+    staff_url = 'http://' + compose('port','merchant','80')
+    assert all(url.startswith('http://127.0.0.1:') for url in (user_url, staff_url))
+    output = ROOT / 'docs' / 'evidence' / os.environ.get('EVIDENCE_RUN',PROJECT)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            buyer = browser.new_page(viewport={'width':390,'height':844})
+            buyer.set_default_timeout(10000)
+            buyer.goto(user_url + '/')
+            use_test_buyer(buyer,user)
+            buyer.goto(user_url+'/#/pagesB/order-detail/index?orderNo=SERVICE4')
+            buyer.reload()
+            buyer.get_by_text('123456',exact=True).wait_for()
+            buyer.get_by_text('Test address',exact=True).wait_for()
+            buyer.get_by_text('申请自提改约 ›',exact=True).click()
+            buyer.locator('uni-modal textarea,uni-modal input').first.fill('明天上午十点')
+            buyer.get_by_text('确定',exact=True).last.click()
+            buyer.get_by_text('已提交，等待商家回复').wait_for()
+            seller = browser.new_page()
+            seller.set_default_timeout(10000)
+            seller.goto(staff_url+'/login',wait_until='domcontentloaded')
+            seller.evaluate("""v=>{localStorage.setItem('admin_token',v.token);
+                localStorage.setItem('admin_info', JSON.stringify(v.userInfo))}""",staff_login)
+            seller.goto(staff_url+'/orders')
+            seller.get_by_text('明天上午十点').first.click()
+            seller.get_by_text('自提改约与逾期处理').first.click()
+            seller.get_by_placeholder('请输入处理说明').fill('已改到明天上午十点，到店请出示自提码')
+            seller.get_by_text('通知用户',exact=True).last.click()
+            seller.get_by_text('已改到明天上午十点').first.wait_for()
+            buyer.reload()
+            buyer.get_by_text('已改到明天上午十点').first.wait_for()
+            if os.environ.get('TEST_EVIDENCE')=='1':
+                buyer.screenshot(path=output/'pickup.png')
+            assert seller.get_by_text('123456',exact=True).count()==0
+            seller.get_by_text('核销自提码',exact=True).first.click()
+            seller.get_by_placeholder('输入自提码').fill('123456')
+            seller.get_by_text('核销',exact=True).last.click()
+            seller.get_by_text('已核销',exact=True).first.wait_for()
+            buyer.reload()
+            buyer.get_by_text('已完成',exact=True).first.wait_for()
+            assert buyer.get_by_text('123456',exact=True).count()==0
+            if os.environ.get('TEST_EVIDENCE')=='1':
+                buyer.screenshot(path=output/'collected.png')
+                seller.locator('div.bg-white').filter(has_text='订单进度').last.screenshot(path=output/'merchant-collected.png')
+            print('PASS browser: pickup code, request, merchant inbox, reply, verification and buyer sees completed',flush=True)
+            browser_checkout(buyer,user_url,user,output)
+        finally:
+            browser.close()
+
+def browser_checkout(buyer,user_url,user,output):
+    def snap(name):
+        if os.environ.get('TEST_EVIDENCE')=='1':
+            buyer.wait_for_timeout(320)
+            buyer.screenshot(path=output/(name+'.png'))
+    sql("UPDATE product_sku SET price=10,stock=10 WHERE id=2")
+    redis('SET','xgj:stock:sku:2','10')
+    api('u/cart',dict(skuId=2,quantity=2),user)
+    cart=api('u/cart/list',token=user)['items'][0]
+    preview_url='**/api/u/order/preview'
+    buyer.route(preview_url,lambda route: route.abort())
+    buyer.goto(user_url+'/#/pagesB/checkout/index?cartItemIds='+str(cart['id']))
+    buyer.reload()
+    retry=buyer.get_by_text('结算信息加载失败，点击重试',exact=True)
+    retry.wait_for()
+    assert buyer.get_by_text('提交订单',exact=True).count()==0
+    snap('checkout-retry')
+    buyer.unroute(preview_url)
+    retry.click()
+    buyer.get_by_text('Test product',exact=True).first.wait_for()
+    buyer.get_by_text('提交订单',exact=True).first.wait_for()
+    assert buyer.locator('.bottom-bar .price').inner_text()=='¥24.00'
+    buyer.get_by_text('网络错误',exact=True).first.wait_for(state='hidden')
+    snap('checkout')
+    print('PASS browser: interrupted quote blocks submit, retry returns total 24.00',flush=True)
+    buyer.get_by_text('到店自提',exact=True).first.click()
+    buyer.get_by_text('请选择自提点',exact=True).first.click()
+    buyer.locator('.pickup-card').first.wait_for()
+    buyer.get_by_text('暂未提供营业时间',exact=True).wait_for()
+    assert buyer.get_by_text('营业中',exact=True).count()==0
+    snap('stores')
+    buyer.locator('.search-inner input').fill('No matching store')
+    buyer.get_by_text('没有匹配门店，点击清空搜索').click()
+    buyer.locator('.pickup-card').first.click()
+    buyer.locator('.address-info').filter(has_text='Test pickup').first.wait_for()
+    buyer.get_by_text('提交订单',exact=True).first.wait_for()
+    buyer.locator('.coupon-row').click()
+    buyer.get_by_text('Test coupon',exact=True).first.click()
+    buyer.locator('.bottom-bar .price').filter(has_text='¥17').first.wait_for()
+    buyer.get_by_text('提交订单',exact=True).first.wait_for()
+    assert buyer.locator('.bottom-bar .price').inner_text()=='¥17.00'
+    snap('checkout-pickup')
+    with buyer.expect_response(lambda r:r.url.endswith('/api/u/order/submit')) as response:
+        buyer.get_by_text('提交订单',exact=True).first.click()
+    result=response.value.json()
+    assert result['code']==0,result.get('code')
+    no=result['data']['orderNo']
+    buyer.get_by_text('模拟支付成功',exact=True).first.wait_for()
+    assert buyer.locator('.price-box .price').inner_text()=='17.00'
+    paid=api('u/order/'+no,token=user)
+    assert paid['status']==1 and paid['payStatus']==1 and paid['payAmount']==17
+    assert paid['pickupPoint']['name']=='Test pickup' and not paid.get('pickupCode')
+    assert sql("SELECT stock FROM product_sku WHERE id=2")=='8' and redis('GET','xgj:stock:sku:2')=='8'
+    assert sql("SELECT status FROM user_coupon WHERE coupon_id=1")=='1'
+    assert not api('u/cart/list',token=user)['items']
+    print('PASS browser: checkout, select store, coupon, submit, mock pay 17, cart emptied, stock 8',flush=True)
 
 def verify_demo_disabled():
     """Restart only the isolated API with the normal prod default and the same test data."""

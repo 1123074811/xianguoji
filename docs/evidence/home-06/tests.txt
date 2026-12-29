@@ -1,0 +1,71 @@
+home-mvn64.log
+[INFO] Tests run: 75, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+server64.log
+[INFO] BUILD SUCCESS
+
+user70.log
+DONE  Build complete.
+
+ht70.log
+Tests  52 passed (52)
+
+hmp70.log
+DONE  Build complete.
+
+h-after70.log
+PASS isolated stack ready
+CHECK plus {'path': '/pages/index/index', 'errors': [], 'posts': 0}
+CHECK bag {'posts': [{'skuId': 3, 'quantity': 2}], 'qty': 2, 'soldBlocked': True, 'limit': 3}
+CHECK detail {'productPage': True, 'quantity': 2, 'cartUnchanged': True}
+CHECK group {'quote': 15, 'spec': '1kg', 'console': []}
+CHECK launch {'paid': 15, 'orders': 1}
+CHECK joined {'viaCode': True, 'orders': 2, 'paidTotal': 30, 'status': 2, 'stock': 1}
+CHECK direct {'unit': 18, 'qty': 1, 'discount': 2.7, 'payable': 15.3, 'inBag': 2, 'duplicateRejected': True, 'stock': 0}
+CHECK cancel {'stock': 1, 'couponRestored': True, 'errors': []}
+CHECK login {'returnedToCheckout': True, 'quantity': 2, 'sku': 2}
+CHECK orders {'opened': True, 'returnedToGroups': True}
+HOME OK
+
+h-flow70.log
+PASS isolated stack ready
+PASS mock SMS login and test merchant login
+PASS analytics: empty orders, masked phone, empty page and range validation
+PASS browser coupon: claim -> profile (5 aligned panels) -> owned -> shop
+PASS coupon, cart, quote: 20 - 3 = 17
+PASS stale quote rejected, stock, coupon and cart preserved
+PASS order state 0 pay status 0
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS order state 1 pay status 1
+PASS catalog, sales rank, categories and coupon orders: qty=2, paid=17
+PASS order state 2 pay status 1
+PASS browser: guest product details and reload
+PASS browser: membership, points store and settings
+PASS browser: buyer refund submitted
+PASS browser: campaign, chat and paid item revenue
+PASS goods inventory column and database both 8 before refund approval
+PASS browser: payment state from server overrides status=success after refund
+PASS browser: merchant approval and buyer sees refunded
+PASS order state 8 pay status 2
+PASS analytics: paid amount 17, refunded amount excluded
+PASS catalog, sales rank, categories and coupon orders: qty=0, paid=0
+PASS group activity counted 2 participants and 1 success despite invalid stored counters
+PASS admin filters for low rating, images and pending replies
+PASS completed order review, anonymous author, duplicate and mismatched order rejected
+PASS split after delivery fee, paid group order, shipping completion and visible review average 3.5
+PASS exported inventory sales, coupon discount in CSV and readable XLSX worksheet
+PASS refund 17, duplicate approval, stock, sales, coupon and transition history
+PASS buyer device, history disabled and review followup
+PASS price and restock alerts exactly once, pause and resume
+PASS rejected refund restores order, resubmission with attachment has a new number
+PASS partial refund 6.66, paid 21, item net 13.34, invoice 14.34 and duplicate approval
+PASS 613 growth, 513 points, one coupon for repeated redemption
+PASS pickup reschedule and delivery issue, reply and notification once, order status preserved
+PASS ticket, merchant reply and user rating
+PASS browser: pickup code, request, merchant inbox, reply, verification and buyer sees completed
+PASS browser: interrupted quote blocks submit, retry returns total 24.00
+PASS browser: checkout, select store, coupon, submit, mock pay 17, cart emptied, stock 8
+PASS pickup code buyer only, no direct confirmation, wrong code blocked, one completion, replay rejected
+PASS mock phone rebind, closure and refusal with pending orders
+PASS withdrawal clears sessions and stops alerts and history

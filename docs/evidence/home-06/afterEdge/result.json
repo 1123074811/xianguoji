@@ -1,0 +1,16 @@
+{
+  "viewport": {
+    "width": 393,
+    "height": 852
+  },
+  "framingPolicy": "DENY",
+  "browser": "159.0.4402.78",
+  "shortcuts": "限时拼团\n会员中心\n积分商城\n降价到货\n在线客服",
+  "frames": 0,
+  "iframes": 0,
+  "errors": [],
+  "groupCards": 0,
+  "mainAssetReportedInScreenshot": false,
+  "afterAdd": "/pages/index/index",
+  "groupPage": "/pagesC/group-buy/index"
+}

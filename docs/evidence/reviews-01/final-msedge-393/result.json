@@ -1,0 +1,87 @@
+{
+  "browser": "159.0.4402.78",
+  "url": "http://127.0.0.1:5173/#/pagesA/goods-detail/index?id=3",
+  "width": "393",
+  "height": 852,
+  "errors": [],
+  "frames": [],
+  "httpErrors": [],
+  "first": [
+    {
+      "avatar": [
+        37.71875,
+        37.71875
+      ],
+      "nameHeight": 20.53125,
+      "overflow": 0,
+      "time": "2026-04-30",
+      "overlap": false
+    },
+    {
+      "avatar": [
+        37.71875,
+        37.71875
+      ],
+      "nameHeight": 20.53125,
+      "overflow": 0,
+      "time": "2026-04-30",
+      "overlap": false
+    },
+    {
+      "avatar": [
+        37.71875,
+        37.71875
+      ],
+      "nameHeight": 20.53125,
+      "overflow": 0,
+      "time": "2026-04-29",
+      "overlap": false
+    }
+  ],
+  "policy": "script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+  "extensionFiles": 0,
+  "expanded": [
+    {
+      "avatar": [
+        37.71875,
+        37.71875
+      ],
+      "nameHeight": 20.53125,
+      "overflow": 0,
+      "time": "2026-04-30",
+      "overlap": false
+    },
+    {
+      "avatar": [
+        37.71875,
+        37.71875
+      ],
+      "nameHeight": 20.53125,
+      "overflow": 0,
+      "time": "2026-04-30",
+      "overlap": false
+    },
+    {
+      "avatar": [
+        37.71875,
+        37.71875
+      ],
+      "nameHeight": 20.53125,
+      "overflow": 0,
+      "time": "2026-04-29",
+      "overlap": false
+    },
+    {
+      "avatar": [
+        37.71875,
+        37.71875
+      ],
+      "nameHeight": 20.53125,
+      "overflow": 0,
+      "time": "2026-04-25",
+      "overlap": false
+    }
+  ],
+  "collapsed": 3,
+  "preview": true
+}

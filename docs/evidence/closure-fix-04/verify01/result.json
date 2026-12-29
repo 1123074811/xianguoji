@@ -1,0 +1,159 @@
+{
+  "quantity": {
+    "quantity": 2,
+    "text": [
+      "共 2 件商品 实付"
+    ]
+  },
+  "pending": {
+    "containsPaid": false,
+    "status": 1,
+    "payStatus": 1,
+    "visible": [],
+    "stock": {
+      "product": 8,
+      "sku": 8,
+      "redis": 8
+    }
+  },
+  "tabs": {
+    "active": "已完成",
+    "visible": [],
+    "completed": 0
+  },
+  "draft": {
+    "developmentToast": false,
+    "saveRequests": 0,
+    "valueAfterReload": "夏日尝鲜测试券"
+  },
+  "member": {
+    "threshold": 220,
+    "stock": 1
+  },
+  "launch": {
+    "orders": [
+      "0\t0"
+    ],
+    "stock": {
+      "product": 7,
+      "sku": 7,
+      "redis": 7
+    }
+  },
+  "message": {
+    "exists": true,
+    "rendered": 1,
+    "missing": false,
+    "detailRequests": 1
+  },
+  "groupEntry": {
+    "detailRequests": 1,
+    "actual": 1,
+    "visible": "参团成员（1/2）",
+    "copyButton": 1
+  },
+  "hash": {
+    "landingHash": "/pagesC/group-buy/share",
+    "invitePage": 1,
+    "detailRequests": 1,
+    "showsProduct": [
+      "Test product"
+    ],
+    "shareValid": true
+  },
+  "group": {
+    "instanceStatus": 1,
+    "orders": [
+      "0\t0",
+      "0\t0"
+    ],
+    "stock": {
+      "product": 6,
+      "sku": 6,
+      "redis": 6
+    },
+    "label": "拼团进行中\n名额已满，等待团员付款\n剩余 23时59分 自动结束"
+  },
+  "groupList": {
+    "labels": [
+      "待付款 · 拼团中"
+    ],
+    "payNow": 1
+  },
+  "cancel": {
+    "instanceStatus": 3,
+    "size": 0,
+    "orders": [
+      "6\t0",
+      "6\t0"
+    ],
+    "stock": {
+      "product": 8,
+      "sku": 8,
+      "redis": 8
+    }
+  },
+  "future": {
+    "accepted": false
+  },
+  "expired": {
+    "profileCount": 0,
+    "usable": 0,
+    "expired": 1
+  },
+  "activeEarlyAcceptance": {
+    "size": 1,
+    "target": 2,
+    "instance": 1,
+    "orderStatus": 1
+  },
+  "paidGroup": {
+    "size": 2,
+    "instance": 2,
+    "order": 2
+  },
+  "invoice": {
+    "state": "issued",
+    "document": true,
+    "deliverySignedBy": "buyer"
+  },
+  "redemption": {
+    "stock": 0,
+    "spent": 1
+  },
+  "partial": {
+    "paid": "24.00",
+    "deliveryFee": "4.00",
+    "refunded": "10.00",
+    "orderStatus": 5,
+    "refundStatus": 3,
+    "historyContains": true,
+    "stock": {
+      "product": 4,
+      "sku": 4,
+      "redis": 4
+    }
+  },
+  "replacement": {
+    "before": {
+      "product": 4,
+      "sku": 4,
+      "redis": 4
+    },
+    "after": {
+      "product": 3,
+      "sku": 3,
+      "redis": 3
+    },
+    "received": "received",
+    "available": 0
+  },
+  "shipping": {
+    "baseFee": "4.00",
+    "freeThreshold": "39.00",
+    "deliveryType": 1,
+    "goods": "8.00",
+    "pay": "12.00",
+    "fee": "4.00"
+  }
+}

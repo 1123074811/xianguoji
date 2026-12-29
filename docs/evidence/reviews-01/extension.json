@@ -1,0 +1,28 @@
+[
+  {
+    "name": "大学搜题酱插件",
+    "version": "1.18.2",
+    "allUrlsScripts": [
+      "main.7ee886d8.js",
+      "SideBar.d70b0916.js"
+    ],
+    "iframeInSameFunction": true,
+    "onloadBeforeCallback": true,
+    "callback": "v[w](e)",
+    "columnStart": 99633,
+    "columnEnd": 99639
+  },
+  {
+    "name": "大学搜题酱插件",
+    "version": "1.18.3",
+    "allUrlsScripts": [
+      "main.7ee886d8.js",
+      "SideBar.d70b0916.js"
+    ],
+    "iframeInSameFunction": true,
+    "onloadBeforeCallback": true,
+    "callback": "v[w](e)",
+    "columnStart": 99689,
+    "columnEnd": 99695
+  }
+]
