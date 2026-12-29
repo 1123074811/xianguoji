@@ -138,30 +138,7 @@
         </view>
       </view>
 
-      <!-- User Reviews -->
-      <view class="reviews-section" v-if="reviewSummary">
-        <view class="reviews-header">
-          <text class="reviews-title">用户评价 ({{ reviewSummary.totalCount }})</text>
-          <view class="reviews-score" v-if="reviewSummary.totalCount">
-            <text class="score-num">{{ reviewSummary.avgRating }}</text>
-            <svg-icon name="star" :size="24" color="#FFA000" />
-            <text class="satisfaction">满意度 {{ reviewSummary.totalCount ? Math.round(reviewSummary.goodCount / reviewSummary.totalCount * 100) : 0 }}%</text>
-          </view>
-        </view>
-        <view class="review-list">
-          <view v-for="review in reviews" :key="review.id" class="review-card">
-            <view class="review-top">
-              <view class="user-info">
-                <image v-if="review.userAvatar" :src="resolveImageUrl(review.userAvatar)" class="avatar-img" />
-                <view v-else class="avatar">{{ review.userName?.charAt(0) || '?' }}</view>
-                <text class="username">{{ review.userName }}</text>
-              </view>
-              <text class="review-time">{{ review.createdAt }}</text>
-            </view>
-            <text class="review-content">{{ review.content }}</text>
-          </view>
-        </view>
-      </view>
+      <ProductReviews v-if="goods.reviewSummary" :product-id="goods.id" :summary="goods.reviewSummary" />
 
       <!-- Product Details -->
       <view v-if="goods.videoUrl || goods.description || goods.detailImages.length" class="product-detail-section">
@@ -267,7 +244,7 @@ import { onLoad, onShareAppMessage } from '@dcloudio/uni-app';
 import { useCartStore } from '@/stores/cart';
 import { useUserStore } from '@/stores/user';
 import { catalogApi } from '@/api/modules/catalog';
-import { reviewApi } from '@/api/modules/review';
+import ProductReviews from '@/components/product-reviews.vue';
 import { shopApi } from '@/api/modules/shop';
 import { userApi } from '@/api/modules/user';
 import { promoApi } from '@/api/modules/promo';
@@ -275,7 +252,6 @@ import { resolveImageUrl } from '@/utils/image';
 import SvgIcon from '@/components/svg-icon.vue';
 import CountdownFlip from '@/components/countdown-flip.vue';
 import type { ProductDetailVO } from '@/api/types/catalog';
-import type { ReviewVO, ReviewSummaryVO } from '@/api/types/review';
 import type { DeliverySettingVO } from '@/api/types/shop';
 import type { GroupBuyActivityVO } from '@/api/types/promo';
 
@@ -286,8 +262,6 @@ const loadError = ref('');
 const slideIndex = ref(0);
 const videoFailed = ref(false);
 const goods = ref<ProductDetailVO | null>(null);
-const reviewSummary = ref<ReviewSummaryVO | null>(null);
-const reviews = ref<ReviewVO[]>([]);
 const deliverySetting = ref<DeliverySettingVO | null>(null);
 const promotionTip = computed(() => {
   const threshold = Number(deliverySetting.value?.freeAmount);
@@ -397,14 +371,10 @@ async function loadDetail() {
       quantity.value = Math.max(1, Math.min(defaultSku.stock, requestedQty, 9999));
     }
 
-    // 并行加载评价、配送设置、拼团活动
-    const [reviewList, ds, gb] = await Promise.all([
-      reviewApi.productReviews(productId.value, { size: 3 }).catch(() => null),
+    const [ds, gb] = await Promise.all([
       shopApi.deliverySetting().catch(() => null),
       promoApi.groupBuyByProduct(productId.value).catch(() => null),
     ]);
-    reviewSummary.value = detail.reviewSummary;
-    if (reviewList) reviews.value = reviewList.list;
     if (ds) deliverySetting.value = ds;
     groupActivity.value = gb && gb.status === 1 ? gb : null;
     if (!canGroupBuy.value) buyType.value = 'single';
@@ -912,97 +882,6 @@ onShareAppMessage(() => {
         font-size: $font-xs;
         color: $color-text-secondary;
       }
-    }
-  }
-}
-
-.reviews-section {
-  padding: $space-4;
-
-  .reviews-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: $space-3;
-
-    .reviews-title {
-      font-size: $font-lg;
-      font-weight: $weight-semibold;
-      color: $color-text-primary;
-    }
-
-    .reviews-score {
-      display: flex;
-      align-items: center;
-      gap: 8rpx;
-      color: $color-primary;
-
-      .score-num {
-        font-weight: bold;
-        font-size: $font-md;
-      }
-
-      .satisfaction {
-        font-size: $font-xs;
-        color: $color-text-secondary;
-        margin-left: $space-2;
-      }
-    }
-  }
-
-  .review-list {
-    display: flex;
-    flex-direction: column;
-    gap: $space-3;
-  }
-
-  .review-card {
-    background-color: #ffffff;
-    padding: $space-3;
-    border-radius: $radius-md;
-    box-shadow: $shadow-card;
-
-    .review-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: $space-2;
-
-      .user-info {
-        display: flex;
-        align-items: center;
-        gap: $space-2;
-
-        .avatar {
-          width: 64rpx;
-          height: 64rpx;
-          border-radius: 50%;
-          background-color: $color-bg-page;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-weight: bold;
-          color: $color-primary;
-          font-size: $font-md;
-        }
-
-        .username {
-          font-size: $font-md;
-          font-weight: $weight-semibold;
-          color: $color-text-primary;
-        }
-      }
-
-      .review-time {
-        font-size: $font-xs;
-        color: $color-text-secondary;
-      }
-    }
-
-    .review-content {
-      font-size: $font-sm;
-      color: $color-text-primary;
-      @include text-ellipsis-2;
     }
   }
 }
