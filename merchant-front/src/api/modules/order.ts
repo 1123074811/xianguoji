@@ -3,6 +3,12 @@ import type { PageVO } from '@/api/types/common';
 import type { AdminOrderVO, AdminOrderQry, ShipDto } from '@/api/types/order';
 
 export const adminOrderApi = {
+  fulfillment:(no:string,text:string)=>request<void>({url:'/api/admin/order/'+no+'/fulfillment',method:'POST',data:{text}}),
+  requests:()=>request<{orderNo:string;note:string}[]>({url:'/api/admin/order/requests'}),
+  tickets:()=>request<{id:number;content:string;images?:string}[]>({url:'/api/admin/tickets'}),
+  replyTicket:(id:number,text:string)=>request<void>({url:'/api/admin/tickets/'+id,method:'POST',data:{text}}),
+  invoices:()=>request<{orderNo:string;amount:number;title:string}[]>({url:'/api/admin/invoice'}),
+  replyInvoice:(no:string,text:string)=>request<void>({url:'/api/admin/invoice/'+no,method:'POST',data:{text}}),
   page: (params: AdminOrderQry) =>
     request<PageVO<AdminOrderVO>>({ url: '/api/admin/order/page', params }),
 

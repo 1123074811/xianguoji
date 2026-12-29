@@ -3,9 +3,15 @@
  * 商家端订单复用同一个 VO（AdminOrderController 返回 OrderVO）
  */
 export interface AdminOrderVO {
+  groupBuyInstance?:{status:number};
+  courierName?:string; courierPhone?:string;
+  delivery?:{eta?:string;proof?:string;signedAt?:string};
   id: number;
   orderNo: string;
   refundNo?: string;
+  refundAmount?:number;
+  refundStatus?:number;
+  refundImages?:string[];
   refundReason?: string;
   status: number;
   payStatus: number;
@@ -14,7 +20,8 @@ export interface AdminOrderVO {
   consignee: string;
   consigneePhone: string;
   consigneeAddress: string;
-  pickupCode?: string;
+  updates?: {note:string;time:string;requested:boolean}[];
+  pickupPoint?: {id:number;name:string;address:string};
   goodsAmount: string;
   couponAmount: string;
   discountAmount: string;

@@ -87,6 +87,7 @@
               </td>
               <td class="px-6 py-3 text-right">
                 <div class="flex items-center justify-end gap-2 text-slate-400">
+                  <button class="text-primary text-xs whitespace-nowrap" @click="ledger?.open(product.id,product.name)">库存台账</button>
                   <Tooltip text="编辑商品">
                     <button class="p-1 hover:text-primary" @click="$router.push('/goods/edit/' + product.id)">
                       <span class="material-symbols-outlined text-[20px]">edit</span>
@@ -140,6 +141,7 @@
         </div>
       </div>
     </div>
+    <StockLedger ref="ledger" @changed="loadProducts" />
   </div>
 </template>
 
@@ -162,6 +164,8 @@ const tabs: { label: string; value?: number }[] = [
 ];
 
 const activeStatus = ref<number | undefined>(1);
+import StockLedger from '@/components/StockLedger.vue'
+const ledger=ref<InstanceType<typeof StockLedger>>()
 const keyword = ref('');
 const categoryId = ref(0);
 const categories = ref<AdminCategoryVO[]>([]);

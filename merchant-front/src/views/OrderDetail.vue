@@ -1,5 +1,18 @@
 <template>
   <div v-if="order">
+    <div v-if="order.groupBuyInstance?.status===1" class="rounded-xl bg-amber-50 p-4 mb-4">拼团尚未成功，暂不可接单。</div>
+    <section v-if="order.deliveryType===1 && [2,3,5].includes(order.status)" class="rounded-xl bg-white p-5 mb-4">
+      <h3 class="font-bold mb-3">配送与签收</h3>
+      <form v-if="order.status!==5" class="flex gap-3 flex-wrap items-center text-sm" @submit.prevent="saveDispatch">
+        <input required class="border p-2 rounded" placeholder="配送人" v-model="dispatch.courier" maxlength="20" />
+        <input required class="border p-2 rounded" placeholder="联系电话" v-model="dispatch.phone" maxlength="18" />
+        <input required class="border p-2 rounded" placeholder="预计送达时间" v-model="dispatch.eta" maxlength="40" />
+        <label>交付凭证 <input class="w-48" type="file" accept="image/*" @change="proofFile=($event.target as HTMLInputElement).files?.[0]" /></label>
+        <button class="text-primary font-bold" :disabled="sending">{{sending?'保存中…':'保存配送信息'}}</button>
+      </form>
+      <p v-if="order.delivery?.signedAt">签收时间　{{order.delivery.signedAt}}</p>
+      <a v-if="order.delivery?.proof" target="_blank" :href="resolveImageUrl(order.delivery.proof)" class="text-primary">查看凭证</a>
+    </section>
     <!-- Breadcrumbs -->
     <nav class="flex items-center gap-2 text-xs text-slate-400 font-medium mb-4">
       <span class="cursor-pointer hover:text-primary" @click="$router.push('/orders')">订单管理</span>
@@ -15,9 +28,17 @@
           {{ statusBadge(order.status).label }}
         </span>
       </div>
+      <div v-for="(event,i) in order.updates" :key="i" class="my-2 text-sm break-all">
+        {{event.time}}　{{event.note}}
+      </div>
+      <PopInput v-if="order.status===3 || order.status===4" title="更新履约安排" message="说明处理结果，注明补送或改约后的时间，用户会收到站内信。" placeholder="请输入处理说明" confirm-text="通知用户" @confirm="replyRequest">
+        <button class="text-primary py-2">{{order.status===4?'自提改约与逾期处理':'配送异常与补送处理'}} ›</button>
+      </PopInput>
+      <div v-if="order.status===5 && order.refundStatus===3">已部分退款 ¥{{order.refundAmount}}</div>
       <div v-if="order.status >= 6" class="text-sm text-slate-600">
         <template v-if="order.status === 7">
-          <p>退款单号 {{ order.refundNo || '暂无' }}</p>
+          <p>申请退款 ¥{{ order.refundAmount }} · 退款单号 {{ order.refundNo || '暂无' }}</p>
+          <div class="flex gap-2"><a v-for="img in order.refundImages" :key="img" :href="resolveImageUrl(img)" target="_blank" rel="noopener noreferrer"><img :src="resolveImageUrl(img)" class="w-16 h-16 object-cover" alt="售后凭证" /></a></div>
           <p class="mt-2">申请原因 {{ order.refundReason || '未填写' }}</p>
         </template>
         <p v-else-if="order.status === 8">已退款 ¥{{ order.payAmount }}</p>
@@ -42,8 +63,13 @@
     <!-- Info Cards -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter mb-gutter">
       <div class="bg-white border border-slate-200 rounded-xl p-6">
-        <h3 class="font-label-bold text-slate-900 mb-4">客户信息</h3>
-        <div class="space-y-3 text-sm">
+        <h3 class="font-label-bold text-slate-900 mb-4">{{ order.deliveryType===2?'自提门店':'客户信息' }}</h3>
+        <div v-if="order.deliveryType===2" class="space-y-3 text-sm">
+          <p>{{order.pickupPoint?.name || '请核对原自提门店'}}</p>
+          <p>{{order.pickupPoint?.address}}</p>
+          <p v-if="order.status===4" class="text-primary">到店时请核对用户出示的自提码</p>
+        </div>
+        <div v-else class="space-y-3 text-sm">
           <div class="flex justify-between"><span class="text-slate-500">姓名</span><span class="font-medium">{{ order.consignee }}</span></div>
           <div class="flex justify-between"><span class="text-slate-500">电话</span><span class="font-medium">{{ order.consigneePhone }}</span></div>
           <div class="flex justify-between"><span class="text-slate-500">地址</span><span class="font-medium text-right max-w-[180px]">{{ order.consigneeAddress }}</span></div>
@@ -55,7 +81,6 @@
         <div class="space-y-3 text-sm">
           <div class="flex justify-between"><span class="text-slate-500">方式</span><span class="font-medium">{{ order.deliveryType === 1 ? '🚚 商家配送' : '🏠 到店自提' }}</span></div>
           <div v-if="order.deliveryTime" class="flex justify-between"><span class="text-slate-500">时段</span><span class="font-medium">{{ order.deliveryTime }}</span></div>
-          <div v-if="order.pickupCode" class="flex justify-between"><span class="text-slate-500">自提码</span><span class="font-bold text-primary">{{ order.pickupCode }}</span></div>
         </div>
       </div>
 
@@ -125,12 +150,12 @@
         <PopInput title="拒绝退款" message="请填写拒绝原因" placeholder="拒绝原因" type="danger" confirm-text="确认拒绝" placement="top" @confirm="reviewRefund(false, $event)">
           <button :disabled="reviewing" class="px-6 py-2.5 rounded-lg border border-error text-error">拒绝退款</button>
         </PopInput>
-        <Popconfirm title="同意退款" :message="'确认退回实付金额 ¥' + order.payAmount + '？'" type="info" confirm-text="确认退款" placement="top" @confirm="reviewRefund(true)">
+        <Popconfirm title="同意退款" :message="'确认退款 ¥' + (order.refundAmount ?? order.payAmount) + '？'" type="info" confirm-text="确认退款" placement="top" @confirm="reviewRefund(true)">
           <button :disabled="reviewing" class="px-6 py-2.5 rounded-lg bg-primary text-white">同意退款</button>
         </Popconfirm>
       </template>
-      <button v-if="order.status === 1" class="px-6 py-2.5 rounded-lg border border-primary text-primary font-label-bold hover:bg-primary/5" @click="onAccept">接单</button>
-      <PopInput v-if="order.status === 1" title="拒单原因" :message="`拒单 ${order.orderNo} 后金额将原路退回，请填写拒单原因。`" placeholder="请输入拒单原因" type="danger" confirm-text="确认拒单" placement="top" @confirm="onReject($event)">
+      <button v-if="order.status === 1 && (!order.groupBuyInstanceId || order.groupBuyInstance?.status===2)" class="px-6 py-2.5 rounded-lg border border-primary text-primary font-label-bold hover:bg-primary/5" @click="onAccept">接单</button>
+      <PopInput v-if="order.status === 1 && (!order.groupBuyInstanceId || order.groupBuyInstance?.status===2)" title="拒单原因" :message="`拒单 ${order.orderNo} 后金额将原路退回，请填写拒单原因。`" placeholder="请输入拒单原因" type="danger" confirm-text="确认拒单" placement="top" @confirm="onReject($event)">
         <button class="px-6 py-2.5 rounded-lg border border-error text-error font-label-bold hover:bg-error/5">拒单</button>
       </PopInput>
       <button v-if="order.status === 2" class="px-10 py-2.5 rounded-lg bg-primary text-white font-label-bold shadow-md hover:bg-primary-container" @click="onShip">标记发货</button>
@@ -158,7 +183,29 @@ import Popconfirm from '@/components/Popconfirm.vue';
 const admin = useAdminStore();
 const route = useRoute();
 const router = useRouter();
+import {request} from '@/api/request'
+import {watch} from 'vue'
+import {toast} from '@/utils/toast'
 const order = ref<AdminOrderVO | null>(null);
+const dispatch=ref({courier:'',phone:'',eta:''});
+const proofFile=ref<File>(),sending=ref(false);
+watch(order,o=>{if(o)dispatch.value={courier:o.courierName||'',phone:o.courierPhone||'',eta:o.delivery?.eta||''}});
+async function saveDispatch(){
+ if(!order.value||sending.value)return;
+ sending.value=true;
+ try{
+  let proof=order.value.delivery?.proof;
+  if(proofFile.value){
+    const form=new FormData();
+    form.append('file',proofFile.value);
+    proof=await request<string>({url:'/api/admin/file/upload',method:'POST',data:form,headers:{'Content-Type':'multipart/form-data'}});
+  }
+  await request({url:'/api/admin/order/'+order.value.orderNo+'/delivery',method:'POST',data:{...dispatch.value,proof}});
+  proofFile.value=undefined;
+  await load();
+  toast.success('配送信息已更新');
+ }finally{sending.value=false}
+}
 const loadError = ref(false);
 
 const STATUS_MAP: Record<number, { label: string; cls: string }> = {
@@ -179,16 +226,24 @@ function statusBadge(s: number) {
 
 const progressSteps = computed(() => {
   if (!order.value) return [];
-  const s = order.value.status;
+  const o = order.value;
+  const s = o.status;
+  const pickup = o.deliveryType === 2;
   return [
-    { label: '下单成功', time: order.value.createdAt, completed: s >= 1, current: s === 0 },
+    { label: '下单成功', time: o.createdAt, completed: true, current: false },
+    { label: '支付', time: o.payTime || '', completed: o.payStatus === 1, current: s === 0 },
     { label: '商家接单', time: '', completed: s >= 2, current: s === 1 },
     { label: '备货中', time: '', completed: s >= 3, current: s === 2 },
-    { label: order.value.deliveryType === 1 ? '配送中' : '待自提', time: '', completed: s >= 4, current: s === 3 },
-    { label: '已送达', time: order.value.deliveredAt || '', completed: s >= 5, current: s === 4 },
-    { label: '已完成', time: order.value.finishedAt || '', completed: s >= 5, current: false },
+    { label: pickup ? '待自提' : '配送中', time: o.deliveredAt || '', completed: s === 5, current: s === 3 || s === 4 },
+    { label: pickup ? '已核销' : '已送达', time: o.finishedAt || '', completed: s === 5, current: false },
   ];
 });
+
+async function replyRequest(text:string) {
+  if (!order.value) return;
+  await adminOrderApi.fulfillment(order.value.orderNo, text);
+  await load();
+}
 
 async function load() {
   const orderNo = String(route.params.id || '');

@@ -6,6 +6,7 @@
       <p class="font-body-md text-body-md text-slate-500">管理店铺基本信息、通知偏好和安全设置。</p>
     </div>
 
+    <LoyaltySettings/>
     <div class="grid grid-cols-12 gap-gutter">
       <!-- Left: Settings Sections -->
       <div class="col-span-12 lg:col-span-8 space-y-gutter">
@@ -225,6 +226,7 @@
 </template>
 
 <script setup lang="ts">
+import LoyaltySettings from "@/components/LoyaltySettings.vue"
 import { ref, computed, onMounted } from 'vue'
 import { adminShopApi } from '@/api/modules/shop'
 import { staffApi, type StaffSecurityVO } from '@/api/modules/staff'

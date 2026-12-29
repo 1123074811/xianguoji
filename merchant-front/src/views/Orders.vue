@@ -6,12 +6,56 @@
         <h2 class="font-h2 text-h2 text-on-surface mb-1">订单管理</h2>
         <p class="font-body-sm text-body-sm text-on-surface-variant">高效管理和处理您的生鲜水果订单。</p>
       </div>
-      <button @click="loadOrders" class="bg-primary hover:bg-primary-container text-white px-stack-md py-2 rounded-lg font-label-bold flex items-center gap-2 transition-transform active:scale-95 shadow-sm">
+      <button @click="refreshAll" class="bg-primary hover:bg-primary-container text-white px-stack-md py-2 rounded-lg font-label-bold flex items-center gap-2 transition-transform active:scale-95 shadow-sm">
         <span class="material-symbols-outlined text-[18px]">refresh</span>
         刷新
       </button>
     </div>
 
+    <div v-if="requests.length || tickets.length" class="p-4 mb-4 bg-white rounded-xl">
+      <h3 class="font-bold">待处理服务</h3>
+      <button v-for="item in requests" :key="item.orderNo" class="block text-primary mt-3 text-sm break-all text-left" @click="$router.push('/orders/'+item.orderNo)">
+        {{ item.orderNo }}　{{ item.note }} ›
+      </button>
+      <div v-for="ticket in tickets" :key="ticket.id" class="flex items-center justify-between gap-3 mt-3 text-sm">
+        <div class="break-all">工单 #{{ticket.id}}　{{ticket.content}}
+          <img v-for="img in ticketImages(ticket.images)" :key="img" :src="img" class="h-24 mt-2" alt="反馈附件" />
+        </div>
+        <PopInput title="处理服务工单" message="请填写具体处理结果，回复后工单将标为已处理。" placeholder="回复内容" confirm-text="发送回复" @confirm="replyTicket(ticket.id,$event)">
+          <button class="text-primary whitespace-nowrap">回复工单</button>
+        </PopInput>
+      </div>
+    </div>
+    <div v-if="replacements.length" class="p-5 mb-4 rounded-xl bg-white">
+      <h3 class="font-bold mb-3">补换货处理</h3>
+      <div class="flex items-center gap-4 py-3 text-sm border-t" v-for="item in replacements" :key="item.id">
+        <button class="text-primary" @click="$router.push('/orders/'+item.orderNo)">{{item.orderNo}}</button>
+        <span class="flex-1 break-all">{{item.kind==='replace'?'换货':'补发'}} · {{item.name}} {{item.spec}} × {{item.quantity}}　{{item.reason}}</span>
+        <template v-if="item.state==='pending'">
+          <PopInput title="确认发出" message="发出后扣减对应库存，换回商品需另行验收。" placeholder="配送或换货安排" confirm-text="确认发出" @confirm="process(item.id,'sent',$event)">
+            <button class="text-primary">确认发出</button>
+          </PopInput>
+          <PopInput title="拒绝申请" message="请向买家说明原因" placeholder="拒绝原因" confirm-text="确认" @confirm="process(item.id,'rejected',$event)">
+            <button class="text-red-700">拒绝</button>
+          </PopInput>
+        </template>
+        <span v-else>待买家收货</span>
+      </div>
+    </div>
+    <div v-if="canInvoice" class="p-4 mb-4 bg-white rounded-xl">
+      <button @click="loadInvoices" class="text-primary">查看待处理发票申请 ›</button>
+      <div v-if="invoices && !invoices.length" class="mt-3 text-sm">暂无待处理申请</div>
+      <div v-for="bill in invoices" :key="bill.orderNo" class="flex items-center justify-between gap-3 mt-3 text-sm">
+        <span>{{ bill.orderNo }}　{{bill.title}}　¥{{bill.amount}}</span>
+        <select v-model="bill.decision" class="p-2 border rounded-lg">
+          <option value="processing">处理中</option><option value="more">请补资料</option>
+          <option value="issued">已开具</option><option value="rejected">驳回</option>
+        </select>
+        <input v-if="bill.decision==='issued'" v-model="bill.document" class="p-2 border rounded-lg" placeholder="HTTPS 票据下载地址">
+        <input v-model="bill.note" maxlength="180" class="p-2 border rounded-lg" placeholder="处理说明">
+        <button class="text-primary" @click="replyBill(bill)">回复申请</button>
+      </div>
+    </div>
     <!-- Tabs Section -->
     <div class="bg-white border border-outline-variant rounded-xl overflow-hidden mb-stack-md">
       <div class="flex border-b border-outline-variant overflow-x-auto">
@@ -102,7 +146,7 @@
               <td class="px-stack-md py-3 text-right">
                 <div class="flex items-center justify-end gap-2">
                   <Popconfirm
-                    v-if="order.status === 1"
+                    v-if="order.status === 1 && (!order.groupBuyInstanceId || order.groupBuyInstance?.status===2)"
                     title="确认接单"
                     :message="`确认接单 ${order.orderNo}？接单后需尽快备货发货。`"
                     type="info"
@@ -118,7 +162,7 @@
                     </button>
                   </Popconfirm>
                   <PopInput
-                    v-if="order.status === 1"
+                    v-if="order.status === 1 && (!order.groupBuyInstanceId || order.groupBuyInstance?.status===2)"
                     title="拒单原因"
                     :message="`拒单 ${order.orderNo} 后金额将原路退回，请填写拒单原因。`"
                     placeholder="请输入拒单原因"
@@ -283,5 +327,39 @@ async function completeOrder(order: AdminOrderVO) {
   await loadOrders();
 }
 
-onMounted(loadOrders);
+import {useAdminStore} from '@/stores/admin';
+const canInvoice=computed(()=>['owner','admin','finance'].includes(useAdminStore().staffRole));
+import {request} from '@/api/request';
+interface Bill {orderNo:string;title:string;amount:number;decision:string;note:string;document:string}
+const invoices=ref<Bill[]>();
+async function loadInvoices(){
+  invoices.value=(await adminOrderApi.invoices()).map(x=>({...x,decision:'processing',note:'',document:''}))
+}
+async function replyBill(bill:Bill){
+  await request({url:'/api/admin/invoice/'+bill.orderNo,method:'POST',data:{text:bill.note,state:bill.decision,document:bill.document}});
+  await loadInvoices()
+}
+interface Replacement {id:number;orderNo:string;state:string;kind:string;quantity:number;reason:string;name:string;spec:string}
+const replacements=ref<Replacement[]>([]);
+async function process(id:number,state:string,text:string){
+ await request({url:'/api/admin/replacements/'+id,method:'POST',data:{state,text}});
+ await loadRequests();
+}
+const requests=ref<Awaited<ReturnType<typeof adminOrderApi.requests>>>([]);
+const tickets=ref<Awaited<ReturnType<typeof adminOrderApi.tickets>>>([]);
+function ticketImages(value?:string) {
+  try {
+    const images=typeof value==='string'?JSON.parse(value):value;
+    return Array.isArray(images)?images.filter(x=>typeof x==='string'&&/^\/(?!\/)/.test(x)):[];
+  } catch { return [] }
+}
+async function loadRequests() {
+  [requests.value,tickets.value,replacements.value]=await Promise.all([adminOrderApi.requests(),adminOrderApi.tickets(),request<Replacement[]>({url:'/api/admin/replacements'})]);
+}
+async function replyTicket(id:number,text:string){
+  await adminOrderApi.replyTicket(id,text);
+  await loadRequests();
+}
+function refreshAll(){return Promise.all([loadOrders(),loadRequests()])}
+onMounted(refreshAll);
 </script>
