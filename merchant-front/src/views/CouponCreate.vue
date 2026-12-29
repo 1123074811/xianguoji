@@ -10,6 +10,7 @@
         <button @click="handleCancel" class="px-6 py-2.5 rounded-lg border border-outline-variant text-slate-600 hover:bg-surface-variant transition-colors">
           取消
         </button>
+        <button @click="clearDraft" class="text-sm text-slate-500">清除草稿</button>
         <button @click="handleSaveDraft" class="px-6 py-2.5 rounded-lg border border-outline-variant text-slate-600 hover:bg-surface-variant transition-colors">
           保存草稿
         </button>
@@ -39,7 +40,7 @@
                 优惠券名称 <span class="text-error">*</span>
               </label>
               <input 
-                v-model="form.name" 
+                maxlength="64" v-model="form.name"
                 type="text" 
                 placeholder="请输入优惠券名称，如：新人首单立减"
                 class="w-full px-4 py-2.5 border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors"
@@ -253,6 +254,7 @@
 </template>
 
 <script setup lang="ts">
+import {useAdminStore} from "@/stores/admin"
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminPromoApi } from '@/api/modules/promo'
@@ -272,6 +274,16 @@ const form = reactive<CouponCreateDto>({
   total: 0
 })
 
+const draftKey='couponDraft:'+useAdminStore().staffInfo?.id
+try {
+ const saved=localStorage.getItem(draftKey)
+ if(saved){Object.assign(form,JSON.parse(saved));toast.info('已恢复本机草稿')}
+} catch {toast.warning('本机草稿无法读取')}
+function clearDraft(){
+ localStorage.removeItem(draftKey)
+ Object.assign(form,{name:'',type:1,amount:'',minAmount:'',startTime:'',endTime:'',total:0})
+ toast.success('草稿已清除')
+}
 // Form state
 const isSubmitting = ref(false)
 const errors = reactive<Record<string, string>>({})
@@ -339,6 +351,7 @@ const handleSubmit = async () => {
       ...form,
       amount: form.type === 2 ? (Number(form.amount) / 10).toFixed(2) : form.amount,
     })
+    localStorage.removeItem(draftKey)
     toast.success('优惠券创建成功')
     router.push('/campaign')
   } catch (error: any) {
@@ -351,7 +364,8 @@ const handleSubmit = async () => {
 
 // Save draft
 const handleSaveDraft = () => {
-  toast.info('保存草稿功能开发中')
+  try {localStorage.setItem(draftKey,JSON.stringify(form));toast.success('草稿已保存到本机')}
+  catch {toast.error('请检查浏览器存储空间，草稿未保存')}
 }
 
 // Cancel

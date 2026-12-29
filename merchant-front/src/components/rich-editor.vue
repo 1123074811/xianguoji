@@ -91,6 +91,8 @@
       class="editor-content px-4 py-3 text-sm leading-relaxed min-h-[200px] max-h-[500px] overflow-y-auto outline-none relative"
       contenteditable="true"
       @input="onInput"
+      @paste.prevent="paste"
+      @drop.prevent
       @blur="onBlur"
     ></div>
   </div>
@@ -98,6 +100,7 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted, nextTick } from 'vue'
+import { cleanDescription } from '@/utils/richText'
 import { request } from '@/api/request'
 
 const props = defineProps<{
@@ -171,7 +174,7 @@ function isList(tag: string) {
 
 function insertLink() {
   const url = linkUrl.value.trim()
-  if (!url) return
+  if (!/^https?:\/\//i.test(url)) return
   showLinkModal.value = false
   editorRef.value?.focus()
   document.execCommand('createLink', false, url)
@@ -214,16 +217,16 @@ function insertHr() {
   onInput()
 }
 
-function decodeHtmlEntities(str: string): string {
-  if (!str) return ''
-  const txt = document.createElement('textarea')
-  txt.innerHTML = str
-  return txt.value
+function paste(e: ClipboardEvent) {
+  const html=e.clipboardData?.getData('text/html')
+  if (html) document.execCommand('insertHTML', false, cleanDescription(html))
+  else document.execCommand('insertText',false,e.clipboardData?.getData('text/plain') || '')
+  onInput()
 }
 
 // Initialize content
 watch(() => props.modelValue, (val) => {
-  const decoded = decodeHtmlEntities(val || '')
+  const decoded = cleanDescription(val || '')
   if (editorRef.value && editorRef.value.innerHTML !== decoded) {
     editorRef.value.innerHTML = decoded
   }
@@ -232,7 +235,7 @@ watch(() => props.modelValue, (val) => {
 onMounted(() => {
   nextTick(() => {
     if (editorRef.value && props.modelValue) {
-      editorRef.value.innerHTML = decodeHtmlEntities(props.modelValue)
+      editorRef.value.innerHTML = cleanDescription(props.modelValue)
     }
   })
 })

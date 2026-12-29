@@ -184,19 +184,14 @@
       <!-- Footer -->
       <footer class="absolute bottom-8 left-0 right-0 text-center">
         <p class="font-body-sm text-body-sm text-outline">鲜果记 · 单店版 v1.0</p>
-        <div class="flex justify-center gap-stack-md mt-2">
-          <a class="font-body-sm text-body-sm text-outline hover:text-on-surface-variant transition-colors cursor-pointer">隐私政策</a>
-          <span class="text-outline-variant">|</span>
-          <a class="font-body-sm text-body-sm text-outline hover:text-on-surface-variant transition-colors cursor-pointer">服务条款</a>
-          <span class="text-outline-variant">|</span>
-          <a class="font-body-sm text-body-sm text-outline hover:text-on-surface-variant transition-colors cursor-pointer">系统反馈</a>
-        </div>
+        <MerchantHelp />
       </footer>
     </section>
   </main>
 </template>
 
 <script setup lang="ts">
+import MerchantHelp from "@/components/MerchantHelp.vue"
 import { ref, reactive, computed, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminAuthApi } from '@/api/modules/auth'

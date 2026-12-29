@@ -29,12 +29,14 @@ vi.mock('@/api/modules/auth', () => ({
   },
 }))
 
+import { adminAuthApi } from '@/api/modules/auth'
 import { useAdminStore } from '@/stores/admin'
 
 describe('TC-FE-M-PERM-001: 权限管理', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorageMock.clear()
+    sessionStorage.clear()
     vi.clearAllMocks()
   })
 
@@ -92,6 +94,19 @@ describe('TC-FE-M-PERM-001: 权限管理', () => {
       expect(store.hasPermission('dashboard')).toBe(false)
       expect(store.hasPermission('orders')).toBe(false)
     })
+  })
+
+  it.each([false, true])('登录持久化 remember=%s，登出清除两处缓存', async remember => {
+    vi.mocked(adminAuthApi.login).mockResolvedValueOnce({token:'test',userInfo:{id:1}} as any)
+    const store=useAdminStore()
+    await store.login('test','test','key','code',remember)
+    expect(localStorage.getItem('admin_token')).toBe(remember?'test':null)
+    expect(sessionStorage.getItem('admin_token')).toBe(remember?null:'test')
+    setActivePinia(createPinia())
+    expect(useAdminStore().isLogin).toBe(true)
+    useAdminStore().logout()
+    expect(localStorage.getItem('admin_token')).toBeNull()
+    expect(sessionStorage.getItem('admin_token')).toBeNull()
   })
 
   describe('isLogin', () => {

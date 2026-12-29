@@ -57,7 +57,7 @@
             <label class="font-label-bold text-label-bold text-on-surface-variant" for="account">账号</label>
             <div class="relative">
               <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline">person</span>
-              <input class="w-full pl-10 pr-4 h-12 border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-body-md outline-none" id="account" placeholder="请输入商户账号" type="text" v-model="form.account" />
+              <input class="w-full pl-10 pr-4 h-12 border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-body-md outline-none" id="account" maxlength="32" placeholder="请输入商户账号" type="text" v-model="form.account" />
             </div>
           </div>
 
@@ -66,7 +66,7 @@
             <label class="font-label-bold text-label-bold text-on-surface-variant" for="password">密码</label>
             <div class="relative">
               <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline">lock</span>
-              <input class="w-full pl-10 pr-4 h-12 border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-body-md outline-none" id="password" placeholder="请输入登录密码" :type="showPassword ? 'text' : 'password'" v-model="form.password" />
+              <input class="w-full pl-10 pr-4 h-12 border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-body-md outline-none" id="password" maxlength="128" placeholder="请输入登录密码" :type="showPassword ? 'text' : 'password'" v-model="form.password" />
               <button class="absolute right-3 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface transition-colors" type="button" @click="showPassword = !showPassword">
                 <span class="material-symbols-outlined text-sm">{{ showPassword ? 'visibility_off' : 'visibility' }}</span>
               </button>
@@ -79,7 +79,7 @@
             <div class="flex gap-stack-md">
               <div class="relative flex-1">
                 <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline">verified_user</span>
-                <input class="w-full pl-10 pr-4 h-12 border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-body-md outline-none" id="captcha" placeholder="输入验证码" type="text" v-model="form.captcha" />
+                <input class="w-full pl-10 pr-4 h-12 border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-body-md outline-none" id="captcha" maxlength="12" placeholder="输入验证码" type="text" v-model="form.captcha" />
               </div>
               <div class="w-32 h-12 bg-surface-container rounded-lg border border-outline-variant overflow-hidden cursor-pointer flex items-center justify-center" @click="refreshCaptcha">
                 <img v-if="captchaImage" :src="captchaImage" alt="验证码" class="w-full h-full object-contain" />
@@ -107,7 +107,7 @@
         <!-- Additional Options -->
         <div class="mt-stack-lg text-center">
           <p class="font-body-sm text-body-sm text-on-surface-variant">
-            还没有账号？ <a class="text-primary font-medium hover:underline cursor-pointer">申请商户入驻</a>
+            单店工作台 · 如需开通账号，请联系本店管理员
           </p>
         </div>
       </div>
@@ -115,19 +115,14 @@
       <!-- Footer -->
       <footer class="absolute bottom-8 left-0 right-0 text-center">
         <p class="font-body-sm text-body-sm text-outline">鲜果记 · 单店版 v1.0</p>
-        <div class="flex justify-center gap-stack-md mt-2">
-          <a class="font-body-sm text-body-sm text-outline hover:text-on-surface-variant transition-colors cursor-pointer">隐私政策</a>
-          <span class="text-outline-variant">|</span>
-          <a class="font-body-sm text-body-sm text-outline hover:text-on-surface-variant transition-colors cursor-pointer">服务条款</a>
-          <span class="text-outline-variant">|</span>
-          <a class="font-body-sm text-body-sm text-outline hover:text-on-surface-variant transition-colors cursor-pointer">系统反馈</a>
-        </div>
+        <MerchantHelp />
       </footer>
     </section>
   </main>
 </template>
 
 <script setup lang="ts">
+import MerchantHelp from "@/components/MerchantHelp.vue"
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAdminStore } from '@/stores/admin'
@@ -174,7 +169,7 @@ const handleLogin = async () => {
   if (loginLoading.value) return
   loginLoading.value = true
   try {
-    await adminStore.login(form.account, form.password, captchaKey.value, form.captcha)
+    await adminStore.login(form.account, form.password, captchaKey.value, form.captcha, form.remember)
     toast.success('登录成功，欢迎回来')
     router.push('/dashboard')
   } catch (e: any) {

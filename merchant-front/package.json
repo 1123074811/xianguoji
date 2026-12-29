@@ -15,6 +15,7 @@
   "dependencies": {
     "@fontsource/be-vietnam-pro": "6.0.0",
     "axios": "^1.16.0",
+    "dompurify": "^3.5.2",
     "element-plus": "^2.13.7",
     "material-symbols": "0.51.0",
     "vue": "^3.5.18"
@@ -27,6 +28,7 @@
     "@vue/tsconfig": "^0.7.0",
     "autoprefixer": "^10.5.0",
     "happy-dom": "^20.9.0",
+    "jsdom": "^29.1.1",
     "pinia": "^3.0.4",
     "postcss": "^8.5.13",
     "postcss-html": "^1.8.1",

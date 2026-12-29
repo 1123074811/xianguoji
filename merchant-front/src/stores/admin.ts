@@ -11,9 +11,10 @@ const STAFF_ROLE_PERM_MAP: Record<string, string[]> = {
 };
 
 export const useAdminStore = defineStore('admin', () => {
-  const token = ref<string>(localStorage.getItem('admin_token') || '');
+  let storage=localStorage.getItem('admin_token')?localStorage:sessionStorage;
+  const token = ref<string>(storage.getItem('admin_token') || '');
   const staffInfo = ref<AdminUserInfoVO | null>(
-    JSON.parse(localStorage.getItem('admin_info') || 'null'),
+    JSON.parse(storage.getItem('admin_info') || 'null'),
   );
 
   const isLogin = computed(() => !!token.value);
@@ -22,12 +23,12 @@ export const useAdminStore = defineStore('admin', () => {
 
   function setToken(t: string) {
     token.value = t;
-    localStorage.setItem('admin_token', t);
+    storage.setItem('admin_token', t);
   }
 
   function setStaffInfo(info: AdminUserInfoVO) {
     staffInfo.value = info;
-    localStorage.setItem('admin_info', JSON.stringify(info));
+    storage.setItem('admin_info', JSON.stringify(info));
   }
 
   function logout() {
@@ -35,10 +36,14 @@ export const useAdminStore = defineStore('admin', () => {
     staffInfo.value = null;
     localStorage.removeItem('admin_token');
     localStorage.removeItem('admin_info');
+    sessionStorage.removeItem('admin_info');
+    sessionStorage.removeItem('admin_token');
   }
 
-  async function login(username: string, password: string, captchaKey: string, captchaCode: string) {
+  async function login(username: string, password: string, captchaKey: string, captchaCode: string, remember=false) {
     const vo = await adminAuthApi.login({ username, password, captchaKey, captchaCode });
+    logout();
+    storage=remember?localStorage:sessionStorage;
     setToken(vo.token);
     setStaffInfo(vo.userInfo);
   }

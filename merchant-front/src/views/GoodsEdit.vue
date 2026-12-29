@@ -22,7 +22,7 @@
             <div class="grid grid-cols-2 gap-stack-lg">
               <div class="col-span-2">
                 <label class="block font-label-bold text-label-bold text-on-surface mb-stack-xs">商品名称 *</label>
-                <input class="w-full border border-outline-variant rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-primary transition-all outline-none" type="text" v-model="form.name" placeholder="请输入商品名称" />
+                <input class="w-full border border-outline-variant rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-primary transition-all outline-none" type="text" maxlength="128" v-model="form.name" placeholder="请输入商品名称" />
               </div>
               <div class="col-span-1">
                 <label class="block font-label-bold text-label-bold text-on-surface mb-stack-xs">类目 *</label>
@@ -33,7 +33,7 @@
               </div>
               <div class="col-span-1">
                 <label class="block font-label-bold text-label-bold text-on-surface mb-stack-xs">品牌</label>
-                <input class="w-full border border-outline-variant rounded-lg px-4 py-2.5 outline-none focus:ring-primary" type="text" v-model="form.subtitle" placeholder="副标题（选填）" />
+                <input class="w-full border border-outline-variant rounded-lg px-4 py-2.5 outline-none focus:ring-primary" type="text" maxlength="128" v-model="form.subtitle" placeholder="副标题（选填）" />
               </div>
             </div>
             <div>
@@ -100,7 +100,7 @@
               <tbody class="divide-y divide-slate-100">
                 <tr v-for="(spec, idx) in skuList" :key="idx" class="hover:bg-slate-50 transition-colors h-[48px]">
                   <td class="px-6 py-2">
-                    <input class="w-24 bg-transparent border-none p-0 focus:ring-0 text-sm font-medium outline-none" type="text" v-model="spec.specName" placeholder="规格名" />
+                    <input class="w-24 bg-transparent border-none p-0 focus:ring-0 text-sm font-medium outline-none" type="text" maxlength="64" v-model="spec.specName" placeholder="规格名" />
                   </td>
                   <td class="px-6 py-2">
                     <div class="flex items-center gap-1">
@@ -115,7 +115,7 @@
                     </div>
                   </td>
                   <td class="px-6 py-2">
-                    <input class="w-16 bg-transparent border-none p-0 focus:ring-0 text-sm outline-none" type="number" v-model.number="spec.stock" />
+                    <input class="w-16 bg-transparent border-none p-0 focus:ring-0 text-sm outline-none" type="number" v-model.number="spec.stock" :disabled="!!spec.id" :title="spec.id ? '请在商品管理的库存台账调整' : '期初库存'" />
                   </td>
                   <td class="px-6 py-2 text-center">
                     <input type="radio" :name="'defaultSku'" :checked="spec.isDefault === 1" @change="setDefaultSku(idx)" class="text-primary" />
@@ -450,12 +450,8 @@ const skuList = ref<SkuItem[]>([{ specName: '', price: '', originalPrice: '', st
 
 const categories = ref<AdminCategoryVO[]>([])
 
-const decodedDescription = computed(() => {
-  const str = form.value.description || ''
-  const txt = document.createElement('textarea')
-  txt.innerHTML = str
-  return txt.value
-})
+import { cleanDescription } from '@/utils/richText'
+const decodedDescription = computed(() => cleanDescription(form.value.description || ''))
 
 const healthScore = computed(() => {
   let score = 0
@@ -551,7 +547,7 @@ async function loadProduct() {
       id: s.id,
       specName: s.specName,
       price: String(s.price),
-      originalPrice: String(s.originalPrice),
+      originalPrice: String(s.originalPrice ?? ''),
       stock: s.stock,
       isDefault: s.isDefault,
     }))
@@ -633,7 +629,7 @@ async function refreshSavedSkuList(savedProductId: number) {
     id: s.id,
     specName: s.specName,
     price: String(s.price),
-    originalPrice: String(s.originalPrice),
+    originalPrice: String(s.originalPrice ?? ''),
     stock: s.stock,
     isDefault: s.isDefault,
   }))
@@ -722,6 +718,7 @@ function buildPayload(statusOverride?: number) {
     supportDelivery: form.value.supportDelivery,
     supportPickup: form.value.supportPickup,
     skus: skuList.value.filter(s => s.specName).map(s => ({
+      id: s.id,
       specName: s.specName,
       price: s.price,
       originalPrice: s.originalPrice || undefined,
