@@ -44,6 +44,20 @@ def classify(text):
     return dict(intent=label, score=round(score,5), version='bge-zh-small-75c43b0-v1')
 
 
+def retrieve(payload):
+    # Encode public questions only. Do not cache withdrawn answers.
+    query, docs = payload['query'], payload['questions']
+    if not 0 < len(query) <= 100 or not 0 < len(docs) <= 32:
+        raise ValueError()
+    if not all(isinstance(q, str) and 0 < len(q) <= 120 for q in docs):
+        raise ValueError()
+    matrix = encode([query, *docs])
+    scores = matrix[1:] @ matrix[0]
+    best = int(scores.argmax())
+    gap = float(scores[best] - np.partition(scores, -2)[-2]) if len(docs)>1 else 1.0
+    return dict(index=best, score=float(scores[best]), gap=gap)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -54,10 +68,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get('Content-Length','0'))
-        if self.path!='/intent' or not 0 < length <= 240:
+        if self.path not in ('/intent', '/retrieve') or not 0 < length <= (240 if self.path=='/intent' else 32768):
             return self.send_error(400)
-        text = self.rfile.read(length).decode()
-        answer = json.dumps(classify(text), allow_nan=False).encode()
+        try:
+            text = self.rfile.read(length).decode()
+            result = classify(text) if self.path=='/intent' else retrieve(json.loads(text))
+            answer = json.dumps(result, allow_nan=False).encode()
+        except (ValueError, KeyError, TypeError):
+            return self.send_error(400)
         self.send_response(200)
         self.send_header('Content-Type','application/json')
         self.send_header('Content-Length',str(len(answer)))

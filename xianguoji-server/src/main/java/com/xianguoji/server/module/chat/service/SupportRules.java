@@ -61,7 +61,7 @@ public class SupportRules {
     private static final Pattern RESOLVED = Pattern.compile(
             "(?:(?:谢谢你?|多谢|好的)[，,！!。 ]*)?(?:已解决|解决了|已经解决了|问题解决了|有帮助|明白了|知道了|懂了)[！!。]*(?:[，,]?(?:谢谢你?|多谢)[！!。]*)?");
     private static final Pattern UNRESOLVED = Pattern.compile("还没好|没能解决|未解决|没解决|没有解决|没看明白|没听懂|没用|答错了|没有帮助|没帮助|没说清楚|不对呀|没回答我的问题|答非所问|听不懂|没帮到|还是不行|解决不了|没看懂|不满意");
-    private static final Pattern COMPLAINT = Pattern.compile("坏了|烂|压坏|变质|发霉|少发|少件|漏发|错发|投诉|吃坏|异物|多扣|重复扣|部分退款|只退|赔偿");
+    private static final Pattern COMPLAINT = Pattern.compile("坏了|烂|压坏|变质|发霉|中毒|过敏|不舒服|少发|少件|漏发|错发|投诉|吃坏|异物|多扣|重复扣|部分退款|只退|赔偿");
     private static final Pattern PRICE = Pattern.compile("(?:预算|不超[过]?|最多|不高于|上限)?(\\d{1,7}(?:\\.\\d{1,2})?)\\s*(元|块|以内|以下)");
     private static final Pattern QUANTITY = Pattern.compile("(\\d{1,6}|[一二两三四五六七八九十])\\s*([盒份箱袋个包斤])");
     private static final Pattern ORDINAL = Pattern.compile("第([1-9一二三四五六七八九十])(?![0-9一二三四五六七八九十])(?:个|款|种|份|项)?");
@@ -71,6 +71,12 @@ public class SupportRules {
             + "(?:以内|以下|呢|吧|吗|可以吗|行吗|还有吗|多少钱|有货吗|怎么样|[？?！!。 ])*$");
     private static final Pattern PRODUCT_TERM = Pattern.compile("零食|小吃|坚果|果干|苹果|草莓|葡萄|香蕉|西瓜|橙|桃|梨|蓝莓|芒果|车厘子|荔枝|榴莲|樱桃|柚|火龙果|猕猴桃|菠萝|柑|橘|提子|凤梨|哈密瓜|牛油果|椰子|山竹|龙眼|杨梅|柠檬|枇杷");
     private static final Pattern ORDER = Pattern.compile("订单|查单|物流|包裹|快递进度|到哪|发货|送达|送到|取货|什么时候能提|多久|还没到|退款|退货|售后|取消|这一单|这单|那单");
+
+    static boolean needsOriginalFlow(String q) {
+        String text=q.replaceAll("\\s+","");
+        return DECLINE.matcher(text).find() || ADVICE.matcher(text).find() ||
+                UNRESOLVED.matcher(text).find() || COMPLAINT.matcher(text).find();
+    }
 
     public static String handoffReason(String query) {
         String text = query.replaceAll("\\s+","");
@@ -126,6 +132,10 @@ public class SupportRules {
         } else if (UNRESOLVED.matcher(text).find()) {
             return offer("抱歉，刚才没能帮到你。需要我请店员跟进吗？之前的情况不用重说。","问题未解决，请帮我申请人工客服");
         }
+        if (q.matches(".*(降价|到货).*(提醒|通知|订阅).*"))
+            return new Answer("在商品详情订阅提醒，已订阅的商品可在「我的 → 降价与到货提醒」管理。",List.of(Map.of("kind","alerts")));
+        if (q.contains("服务工单") || q.contains("客服评价"))
+            return new Answer("在「我的 → 服务工单与评价」查看接待记录。也可以点聊天页右上角的「服务工单」。",List.of(Map.of("kind","tickets")));
         if (q.matches(".*(含运费|含配送费).*")) return new Answer("商品推荐按商品总预算筛选，含运费的金额请在结算页核对。");
         if (q.matches(".*(运费|配送费|邮费|免邮|起送|配送与自提).*") && dto.getOrderNo()==null && !q.contains("这单")) return delivery();
         if (q.matches(".*(自提点|自提地址|哪里自提).*")) return pickup();
@@ -177,13 +187,8 @@ public class SupportRules {
             return products(filters,prior==null?dto.getProductId():prior.productId(),sku,count,limit,prior);
         }
         if (q.matches("你好[！!]?|您好|在吗|帮助")) return new Answer("您好，我可以查订单、看售后、推荐水果或回答配送问题。需要店员帮忙时，发「转人工」即可申请。");
-        var matches=db.query("""
-                SELECT id,version,answer FROM support_faq WHERE status='PUBLISHED'
-                AND (valid_until IS NULL OR valid_until>=CURRENT_DATE)
-                AND (question=? OR FIND_IN_SET(?,REPLACE(aliases,'，',','))>0)
-                ORDER BY id DESC LIMIT 1""",(r,i)->new Answer(r.getString("answer"),
-                List.of(Map.of("kind","faq","id",r.getLong("id"),"version",r.getInt("version")))),q,q);
-        return matches.isEmpty()?UNKNOWN:matches.get(0);
+        Answer exact=BuyerKnowledge.lookup(db,q);
+        return exact==null?UNKNOWN:exact;
     }
 
     private Answer orders(long uid,String selected,String query) {
@@ -204,6 +209,7 @@ public class SupportRules {
             card.put("time",r.getTimestamp("created_at").toLocalDateTime().toString().replace('T',' '));
             card.put("fulfilment",r.getInt("delivery_type")==1?"同城配送":"到店自提");
             if (status==4 && r.getString("point")!=null) card.put("point",r.getString("point"));
+            card.put("paid",r.getInt("pay_status")==1 || r.getInt("pay_status")==2);
             card.put("refundable",r.getInt("pay_status")==1 && OrderStatus.isRefundableStatus(status));
             card.put("fee",r.getBigDecimal("delivery_fee").toPlainString());
             card.put("amount",r.getBigDecimal("pay_amount").toPlainString());
@@ -227,9 +233,17 @@ public class SupportRules {
         String no=c.get("orderNo").toString();
         bindOrder(uid,no);
         var refunds=db.query("""
-                SELECT f.amount,f.status,f.refund_channel,f.handled_at FROM refund f JOIN `order` o ON o.id=f.order_id
+                SELECT f.amount,f.status,f.refund_channel,f.handled_at,
+                       i.product_name,i.spec_name,l.quantity
+                FROM refund f JOIN `order` o ON o.id=f.order_id
+                LEFT JOIN refund_line l ON l.refund_id=f.id
+                LEFT JOIN order_item i ON i.id=l.item_id AND i.order_id=o.id
                 WHERE o.user_id=? AND f.user_id=? AND o.order_no=? ORDER BY f.id DESC LIMIT 1
                 """,(r,i)-> {
+            if (r.getString("product_name")!=null && query.matches(".*(退款|售后|退货).*")) {
+                String line=r.getString("product_name")+" · "+r.getString("spec_name")+" × "+r.getInt("quantity");
+                c.put("title",line+" · 尾号 "+no.substring(Math.max(0,no.length()-4)));
+            }
             String state=switch(r.getInt("status")) {
                 case 0 -> "待审核"; case 1 -> "已同意"; case 2 -> "已拒绝"; case 3 -> "已退款"; default -> "请联系店员核实";
             };
@@ -244,9 +258,11 @@ public class SupportRules {
             if (List.of("待接单","备货中").contains(c.get("state"))) text+="请等订单变成待自提后再前往门店。";
         } else if ("配送中".equals(c.get("state"))) text+="暂无可核实的预计送达时间。";
         if (c.containsKey("point")) text+="自提点为"+c.get("point")+"，请在订单详情查看自提码。";
+        if (query.matches(".*(退款|售后).*") && Boolean.TRUE.equals(c.get("paid")))
+            text+="订单原实付 ¥"+c.get("amount")+"。";
         if (!refunds.isEmpty()) text+="最近一次"+refunds.get(0)+"。";
         else if (query.contains("退款")) text+="暂未查到退款申请。";
-        if (Boolean.TRUE.equals(c.get("refundable")) && query.matches(".*(退|售后).*")) text+="如需全额退款，可前往订单详情确认申请 ¥"+c.get("amount")+"，提交后由商家审核。";
+        if (refunds.isEmpty() && Boolean.TRUE.equals(c.get("refundable")) && query.matches(".*(整单退款|全额退款|申请退款|申请售后|查询此订单售后).*")) text+="如需全额退款，可前往订单详情确认申请 ¥"+c.get("amount")+"，提交后由商家审核。";
         c.put("select",false);
         return new Answer(text,cards);
     }
@@ -331,7 +347,7 @@ public class SupportRules {
     private Answer shop() {
         var rows=db.query("SELECT is_open,business_hours,support_phone FROM shop ORDER BY id LIMIT 1",
                 (r,i)->(r.getInt(1)==1?"店铺当前营业。":"店铺当前休息。")
-                        +(r.getString(2)==null?"":"营业时间 "+r.getString(2))
+                        +(r.getString(2)==null || r.getString(2).isBlank()?"暂未提供具体营业时间，请联系店员确认。":"营业时间 "+r.getString(2)+"。")
                         +(r.getString(3)==null?"":" 客服电话 "+r.getString(3)));
         return new Answer(rows.isEmpty()?"暂无门店配置，请转人工咨询。":rows.get(0));
     }

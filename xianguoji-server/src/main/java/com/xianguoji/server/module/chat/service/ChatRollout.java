@@ -16,6 +16,7 @@ import java.util.*;
 public class ChatRollout {
     private final JdbcTemplate db;
     private final IntentModel model;
+    private final LocalPlanner planner;
     private final ApplicationEventPublisher events;
     public record Pending(long messageId) {}
     @Value("${CHAT_DAILY_LIMIT:1000}") private int daily;
@@ -46,10 +47,12 @@ public class ChatRollout {
                 p.revision()+1,p.mode(),p.percentage(),p.testers(),sid);
     }
 
+    public boolean planEnabled() { return planner.enabled(); }
+
     public boolean defer(long uid, long version,long mid,String text) {
         Policy policy=current(false);
         if (!policy.allows(uid) || !model.configured()) return false;
-        boolean permitted=IntentModel.safe(text);
+        boolean permitted=IntentModel.safe(text) || (planner.enabled() && LocalPlanner.safe(text));
         db.update("INSERT INTO chat_inference(message_id,user_id,session_version,revision,outcome) VALUES (?,?,?,?,?)",
                 mid,uid,version,policy.revision(),permitted?"PENDING":"RESTRICTED");
         if (permitted) events.publishEvent(new Pending(mid));
@@ -71,15 +74,21 @@ public class ChatRollout {
         data.put("billing","LOCAL_UNMETERED");
         data.put("editable",db.queryForObject("SELECT role='owner' FROM staff WHERE id=?",Boolean.class,sid));
         data.put("configured",model.configured());
+        data.put("planner",planner.enabled());
+        data.put("published",db.queryForObject("SELECT COUNT(*) FROM support_faq WHERE status='PUBLISHED' AND (valid_until IS NULL OR valid_until>=CURRENT_DATE)",Integer.class));
+        data.put("tools", db.queryForList("""
+                SELECT message_id traceId,tool,outcome,DATE_FORMAT(created_at,'%H:%i:%s') time
+                FROM chat_tool_run ORDER BY id DESC LIMIT 12"""));
         data.put("dailyLimit",daily);
         data.put("minuteLimit",minute);
         data.put("today",db.queryForMap("""
                 SELECT COUNT(*) total,COALESCE(SUM(attempts),0) calls,
                 COUNT(IF(outcome='MATCH',1,NULL)) matched,
+                COUNT(IF(outcome='REUSED',1,NULL)) reused,
                 COUNT(IF(outcome IN ('TIMEOUT','INVALID','UNAVAILABLE','EXPIRED'),1,NULL)) errors,
                 COUNT(IF(outcome IN ('PENDING','RUNNING'),1,NULL)) pending,
                 COUNT(IF(outcome IN ('STALE','ROLLBACK'),1,NULL)) suppressed,
-                COUNT(IF(outcome IN ('UNCERTAIN','RESTRICTED','LIMIT'),1,NULL)) fallback,
+                COUNT(IF(outcome IN ('UNCERTAIN','RESTRICTED','LIMIT','FALLBACK'),1,NULL)) fallback,
                 ROUND(AVG(elapsed_ms),1) latency FROM chat_inference WHERE created_at>=CURRENT_DATE"""));
         data.put("latest",db.queryForList("""
                 SELECT message_id AS traceId,outcome,intent,model,elapsed_ms AS elapsed,

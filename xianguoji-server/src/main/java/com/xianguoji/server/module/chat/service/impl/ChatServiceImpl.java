@@ -34,6 +34,8 @@ import com.xianguoji.server.module.chat.service.SupportDesk;
 import com.xianguoji.server.module.chat.service.SupportDesk.Session;
 import com.xianguoji.server.module.chat.service.SupportDesk.Change;
 import com.xianguoji.server.module.chat.service.SupportRules;
+import com.xianguoji.server.module.chat.service.SupportAgent;
+import com.xianguoji.server.module.chat.service.AgentActions;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -49,6 +51,8 @@ public class ChatServiceImpl implements ChatService {
 
     private final SupportDesk desk;
     private final SupportRules rules;
+    private final SupportAgent agent;
+    private final AgentActions actions;
     private final ChatRollout rollout;
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -63,6 +67,23 @@ public class ChatServiceImpl implements ChatService {
             throw new BizException(ResultCode.CONFLICT,"接待状态已变化，请确认后重新发送");
         if (dto.getReplyToId()!=null && (!"AI_ACTIVE".equals(s.state()) || !desk.latestAnswer(uid,dto.getReplyToId())))
             throw new BizException(ResultCode.CONFLICT,"对话已更新，请查看最新回复");
+        if (dto.getConfirmAction()!=null || dto.getActionInput()!=null || dto.getActionItemId()!=null) {
+            if (dto.getConfirmAction()==null || dto.getReplyToId()==null || dto.getVersion()==null ||
+                    dto.getClientMessageId()==null || dto.getOrderNo()!=null || dto.getProductId()!=null ||
+                    dto.getSkuId()!=null || dto.getImages()!=null ||
+                    !"text".equals(dto.getMsgType()) || rollout.manual())
+                throw error("请重新打开最新的操作卡片");
+            var result=actions.confirm(uid,dto,desk.pendingQuestion(uid,s.version()));
+            msg.setContent(switch(dto.getConfirmAction()) {
+                case "INVOICE" -> "确认提交开票申请";
+                case "PICKUP_CHANGE" -> "确认提交自提改约";
+                default -> "确认提交部分退款申请";
+            });
+            append(msg,s);
+            agent.trace(msg.getId(),dto.getConfirmAction(),"SUBMITTED");
+            automatic(uid,s,"ASSISTANT",result);
+            return single(msg);
+        }
         if ("CLOSED".equals(s.state())) s = desk.change(uid,s,new Change("open",s.version(),null),null,null);
         rules.bindOrder(uid,dto.getOrderNo());
         if (dto.getSkuId()!=null && dto.getProductId()==null) throw error("商品ID不能为空");
@@ -99,8 +120,18 @@ public class ChatServiceImpl implements ChatService {
             if (reason!=null) {
                 transition(uid,s,new Change("handoff",s.version(),null),reason,null);
             } else {
-                var answer = rules.answer(uid,s,dto);
-                if (answer==SupportRules.UNKNOWN && rollout.defer(uid,s.version(),msg.getId(),dto.getContent()))
+                var guide=agent.guidance(dto.getContent());
+                if (guide!=null) {
+                    agent.record(msg.getId(),List.of(),guide);
+                    automatic(uid,s,"ASSISTANT",guide);
+                    return single(msg);
+                }
+                var tasks=SupportAgent.plan(dto.getContent());
+                if (dto.getProductId()==null && rollout.planEnabled() && SupportAgent.needsPlanner(dto.getContent(),tasks)
+                        && rollout.defer(uid,s.version(),msg.getId(),dto.getContent())) return single(msg);
+                var answer = agent.run(uid,s,dto,tasks);
+                agent.record(msg.getId(),tasks,answer);
+                if (answer==SupportRules.UNKNOWN && dto.getProductId()==null && rollout.defer(uid,s.version(),msg.getId(),dto.getContent()))
                     return single(msg);
                 if (answer!=null) automatic(uid,s,"ASSISTANT",answer);
             }
@@ -211,6 +242,14 @@ public class ChatServiceImpl implements ChatService {
         chatMessageMapper.insert(msg);
         if (msg.getImages()!=null) desk.attach(msg.getUserId(),msg.getStaffId(),msg.getId(),msg.getImages());
         desk.last(msg.getUserId(),msg.getId(),recommendations);
+    }
+
+    public void finishPlan(long uid,Session s,long mid,String text,List<SupportAgent.Tool> tasks,SupportRules.Answer cited) {
+        var dto=new ChatSendDto();
+        dto.setContent(text);
+        var answer=cited!=null?cited:agent.run(uid,s,dto,tasks);
+        agent.record(mid,tasks,answer);
+        automatic(uid,s,"ASSISTANT",answer);
     }
 
     public void finishInference(long uid, Session s, String question, boolean manual) {

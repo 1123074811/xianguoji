@@ -63,6 +63,7 @@ class ChatServiceImplTest {
 
     @Mock private SupportDesk desk;
     @Mock private SupportRules rules;
+    @Mock private com.xianguoji.server.module.chat.service.SupportAgent agent;
     @Mock private ChatRollout rollout;
 
     @BeforeEach

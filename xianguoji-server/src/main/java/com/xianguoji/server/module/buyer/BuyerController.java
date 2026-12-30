@@ -113,27 +113,14 @@ public class BuyerController {
         return (page-1)*size;
     }
     private final LoyaltyController loyalty;
-    // 金额使用数据库 DECIMAL。完成后才入账，审核中暂不计入可用额度。
-    private static final String EARNED = """
-        SELECT o.order_no orderNo, FLOOR(GREATEST(0,o.pay_amount-o.delivery_fee-
-          COALESCE((SELECT SUM(r.amount) FROM refund r WHERE r.order_id=o.id AND r.status=3),0))) earned,
-          o.finished_at finishedAt FROM `order` o
-        WHERE o.user_id=? AND o.status=5 AND o.pay_status=1
-        """;
-    private long growth(long id) {
-        return db.queryForObject("SELECT COALESCE(SUM(earned),0) FROM ("+EARNED+") t",Long.class,id);
-    }
-    private long spent(long id) {
-        return db.queryForObject("SELECT COALESCE(SUM(cost),0) FROM member_redemption WHERE user_id=?",Long.class,id);
-    }
-
+    private final BuyerOperations operations;
     @GetMapping("/member")
     @Transactional(readOnly=true)
     public R<?> member(@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="") String q) {
-        long id=uid(), value=growth(id);
+        long id=uid(), value=operations.growth(id);
         String key="%"+q+"%";
-        return R.ok(Map.of("growth",value,"points",value-spent(id),"gifts",loyalty.gifts(false),"levels",loyalty.levels(),
-                "earned",db.queryForList(EARNED+" AND o.order_no LIKE ? ORDER BY o.id DESC LIMIT 30 OFFSET ?",id,key,offset(page,30)),
+        return R.ok(Map.of("growth",value,"points",value-operations.spent(id),"gifts",loyalty.gifts(false),"levels",loyalty.levels(),
+                "earned",db.queryForList(BuyerOperations.EARNED+" AND o.order_no LIKE ? ORDER BY o.id DESC LIMIT 30 OFFSET ?",id,key,offset(page,30)),
                 "spent",db.queryForList("""
                     SELECT c.name, r.cost, r.created_at createdAt FROM member_redemption r
                     JOIN coupon c ON c.id=r.coupon_id WHERE r.user_id=? AND c.name LIKE ? ORDER BY r.id DESC LIMIT 30 OFFSET ?
@@ -151,8 +138,8 @@ public class BuyerController {
         if(db.queryForObject("SELECT COUNT(*) FROM member_redemption WHERE user_id=? AND request_key=?",
                 Integer.class,id,req.requestKey)>0) return R.ok();
         var g=loyalty.take(req.index,req.giftId,req.revision);
-        long value=growth(id);
-        if(value<g.threshold() || value-spent(id)<g.cost()) throw invalid("成长值或积分不足");
+        long value=operations.growth(id);
+        if(value<g.threshold() || value-operations.spent(id)<g.cost()) throw invalid("成长值或积分不足");
         // 每次创建一张已全部领完的券模板，普通领券接口也会拒绝重复发放。
         Coupon c=new Coupon();
         c.setName("积分兑换 · "+g.name());
@@ -232,16 +219,7 @@ public class BuyerController {
     @PostMapping("/invoice/{no}")
     @Transactional
     public R<?> invoice(@PathVariable String no,@RequestBody Text data) {
-        String title=Objects.toString(data.text,"").strip();
-        if(title.isBlank()||title.length()>80)throw invalid("请填写发票抬头");
-        var orders=db.queryForList("SELECT id FROM `order` WHERE user_id=? AND order_no=? AND status=5 AND pay_status=1 AND pay_amount>0 FOR UPDATE",uid(),no);
-        if(orders.isEmpty()) throw invalid("订单暂不可申请开票");
-        Object id=orders.get(0).get("id");
-        if(db.update("INSERT IGNORE INTO invoice_request(order_id,title) VALUES(?,?)",id,title)==0) {
-            if(db.update("UPDATE invoice_progress SET state='pending',note=NULL,document=NULL WHERE order_id=? AND state IN ('more','rejected')",id)==0)
-                throw invalid("开票申请已提交");
-            db.update("UPDATE invoice_request SET title=?,handled_at=NULL,reply=NULL WHERE order_id=?",title,id);
-        } else db.update("INSERT INTO invoice_progress(order_id,state) VALUES(?,'pending')",id);
+        operations.invoice(uid(),no,data.text());
         return R.ok();
     }
 }
