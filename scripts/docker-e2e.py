@@ -295,8 +295,11 @@ def browser_refund(no, user, staff_login):
             seller.get_by_text('过去30天',exact=True).click()
             seller.get_by_text('30日订单趋势',exact=True).wait_for()
             assert '17.00' in seller.locator('tbody').inner_text()
-            seller.locator('tbody').get_by_text('nutrition',exact=True).wait_for(state='attached')
-            assert not seller.locator('tbody img').count()
+            def loaded_logo(row):
+                img = row.locator('img[src="/images/logo.png"]').first
+                img.wait_for()
+                assert img.evaluate("async el => {await el.decode(); return el.naturalWidth > 0}")
+            loaded_logo(seller.locator('tbody'))
             if evidence:
                 seller.screenshot(path=output/'dashboard.png',full_page=True)
             print('PASS browser: campaign, chat and paid item revenue',flush=True)
@@ -305,19 +308,31 @@ def browser_refund(no, user, staff_login):
             seller.get_by_role('columnheader',name='库存',exact=True).wait_for()
             goods_row = seller.locator('tbody tr').filter(has_text='Test product')
             goods_row.wait_for()
-            goods_row.get_by_text('nutrition', exact=True).wait_for(state='attached')
+            loaded_logo(goods_row)
             stock = goods_row.locator('td').nth(3).inner_text().strip()
             assert stock == '8 件' and goods_row.locator('td.text-error').count() == 0, goods_row.inner_text()
             assert sql('SELECT total_stock FROM product WHERE id=1') == '8'
             print('PASS goods inventory column and database both 8 before refund approval',flush=True)
             if evidence:
                 seller.screenshot(path=output/'goods.png')
+            # 保留图片失败回退覆盖，独立于正常静态资源的加载。
+            seller.route('**/images/logo.png', lambda route: route.abort())
+            seller.reload(wait_until='domcontentloaded')
+            goods_row.get_by_text('nutrition', exact=True).wait_for(state='attached')
+            assert not goods_row.locator('img').count()
+            seller.unroute('**/images/logo.png')
+            print('PASS browser: dashboard and goods logo decoded, missing product image falls back',flush=True)
             seller.goto(staff_url+'/reports',wait_until='domcontentloaded')
             seller.get_by_text('当前库存快照',exact=True).wait_for()
             assert seller.locator('option[value=pdf]').count() == 0
             if evidence:
                 seller.screenshot(path=output/'reports.png')
+            map_requests = []
+            seller.on('request', lambda req: map_requests.append('maps') if urlsplit(req.url).path == '/maps' else None)
             seller.goto(staff_url+'/shipping',wait_until='domcontentloaded')
+            seller.get_by_label('配送半径').wait_for()
+            assert not map_requests
+            print('PASS browser: same-origin delivery settings work without a third-party map',flush=True)
             seller.get_by_role('button',name=re.compile('配送设置')).first.click()
             seller.get_by_text('已完成 0 / 0 单',exact=True).wait_for()
             if evidence:
@@ -342,6 +357,92 @@ def browser_refund(no, user, staff_login):
             browser.close()
 
 
+def cart_and_group_checks(user, staff, uid):
+    """Only called from TEST_CART on this script's disposable test stack."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    def buyer(path, data=None):
+        return api('u/' + path, data, user)
+
+    def inventory():
+        db = int(sql('SELECT stock FROM product_sku WHERE id=2'))
+        assert db == int(redis('GET', 'xgj:stock:sku:2'))
+        return db
+
+    for initial in (0, 1):
+        if initial:
+            sql('UPDATE cart_item SET quantity=1')
+        gate = Barrier(8)
+        def add_one(_):
+            gate.wait(timeout=5)
+            buyer('cart', dict(skuId=2, quantity=1))
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(add_one, range(8)))
+        assert buyer('cart/count') == initial + 8
+    rejected('u/cart', dict(skuId=2, quantity=2), user, 6001)
+    assert buyer('cart/count') == 9
+    print('PASS atomic insert/increment, quantity badge and rollback at stock limit')
+
+    sql('UPDATE cart_item SET quantity=2')
+    item = buyer('cart/list')['items'][0]
+    pickup = dict(cartItemIds=[item['id']], deliveryType=2, pickupPointId=1)
+    for start, end, discount in [(-2, -1, 0), (1, 2, 0), (-1, 1, 5)]:
+        sql(f"""DELETE FROM promotion_rule;
+            INSERT INTO promotion_rule(name,min_amount,discount,start_time,end_time,status)
+            VALUES('offer',15,5,DATE_ADD(NOW(),INTERVAL {start} DAY),DATE_ADD(NOW(),INTERVAL {end} DAY),1)""")
+        assert buyer('cart/list')['discountAmount'] == discount
+        assert buyer('order/preview',pickup)['payAmount'] == 20 - discount
+    redis('SET','xgj:stock:sku:2','10')
+    sql('UPDATE promotion_rule SET end_time=NOW()-INTERVAL 1 HOUR')
+    rejected('u/order/submit',dict(pickup,expectedAmount=15,payMethod='mock'),user,4090)
+    assert inventory() == 10 and sql('SELECT COUNT(*) FROM `order`') == '0'
+    print('PASS expired, scheduled and active promotions, stale quote rejected before commit')
+
+    sql('UPDATE product_sku SET stock=1 WHERE id=2')
+    rejected('u/order/preview',pickup,user,6001)
+    sql('UPDATE product_sku SET status=0,stock=10 WHERE id=2')
+    assert buyer('cart/list')['totalAmount'] == 0
+    rejected('u/order/preview',pickup,user,6005)
+    sql(f"INSERT INTO cart_item(user_id,product_id,sku_id,quantity) VALUES({uid+1},1,2,1)")
+    ids = [int(row) for row in sql('SELECT id FROM cart_item').splitlines()]
+    buyer('cart/remove',dict(ids=ids))
+    assert not buyer('cart/list')['items'] and int(sql('SELECT user_id FROM cart_item')) == uid+1
+    print('PASS low stock, disabled SKU and owner-scoped batch removal')
+
+    sql(f"""UPDATE product_sku SET status=1 WHERE id=2;
+        INSERT INTO user_address(id,user_id,consignee,phone,province,city,district,detail,longitude,latitude)
+        VALUES(1,{uid},'Tester','13800000001','','','','Test address',120,30);
+        UPDATE delivery_setting SET min_order_amount=30 WHERE id=1;
+        INSERT INTO group_buy_activity(id,product_id,sku_id,group_price,start_time,end_time)
+        VALUES(1,1,2,9,NOW()-INTERVAL 1 DAY,NOW()+INTERVAL 1 DAY)""")
+    group = dict(deliveryType=1,addressId=1,activityId=1,expectedAmount=13,
+                 payMethod='mock',requestKey='checkout-0001')
+    assert api('pub/group-buy/quote/1?deliveryType=1')['minOrderAmount'] == 30
+    rejected('u/group-buy/launch',group,user,4001)
+    assert inventory() == 10
+    sql('UPDATE delivery_setting SET min_order_amount=9 WHERE id=1')
+    def launch(data):
+        return buyer('group-buy/launch',data)['orderNo']
+    with ThreadPoolExecutor(8) as pool:
+        numbers = list(pool.map(launch, [group] * 8))
+    no = numbers[0]
+    assert len(set(numbers)) == 1 and launch(group) == no and inventory() == 9
+    assert buyer('order/'+no)['payAmount'] == 13
+    assert sql('SELECT COUNT(*) FROM group_buy_instance') == '1'
+    assert sql('SELECT COUNT(*) FROM `order`') == '1'
+    assert api('admin/order/page?keyword=13800000001',token=staff)['total'] == 1
+    rejected('u/group-buy/launch',dict(group,expectedAmount=12),user,4090)
+    rejected('u/group-buy/launch',{k:v for k,v in group.items() if k!='requestKey'},user,4090)
+    second = launch(dict(group,requestKey='checkout-0002'))
+    assert second != no and inventory() == 8
+    for number in (no, second):
+        buyer('order/'+number+'/cancel',{})
+        assert buyer('order/'+number)['status'] == 6
+    assert inventory() == 10
+    print('PASS minimum, concurrent launches, changed payload, legacy replay, new intent, search and cancellation')
+
+
 def checkout():
     # The disposable test instance uses the real login handlers and synthetic credentials.
     phone = '13800000001'
@@ -357,6 +458,8 @@ def checkout():
     customers = api('admin/customer/page?size=20',token=staff)
     assert customers['total'] == 1 and customers['list'][0]['orderCount'] == 0
     customer = customers['list'][0]
+    if os.environ.get('TEST_CART') == '1':
+        return cart_and_group_checks(user, staff, int(customer['id']))
     assert customer['totalSpend'] == 0 and customer['lastOrderTime'] is None
     assert customer['phone'] == '138****0001'
     empty = api('admin/customer/page?page=2',token=staff)
@@ -433,6 +536,11 @@ def checkout():
     assert api('admin/stat/analysis/customer-segments',token=staff)['avgLtv'] == 17
     api('admin/order/'+no+'/accept',{},staff)
     state(2,1)
+    if os.environ.get('TEST_AGENT')=='1':
+        from agent_e2e import verify_agent
+        assert PROJECT.startswith('xgj-e2e-') and base.startswith('http://127.0.0.1:')
+        verify_agent(api,sql,redis,compose,no,user,staff,Path(os.environ['EVIDENCE_RUN']))
+        return
     if os.environ.get('TEST_INTENT') == 'baseline':
         from intent_e2e import evaluate,HOLDOUT
         evaluate(api,user,'baseline')
@@ -922,6 +1030,12 @@ if __name__ == '__main__':
     image: xianguoji-intent:local
     read_only: true
 '''
+        if os.environ.get('TEST_AGENT') == '1':
+            planner = (ROOT/'docker-compose.yml').read_text('utf8').split('  planner:\n',1)[1].split('\n  intent:',1)[0]
+            planner = planner.replace('    networks: [inference]\n','').replace('./.temp/agent-models/',ROOT.as_posix()+'/.temp/agent-models/')
+            CONFIG = CONFIG.replace('      CHAT_INTENT_URL:', '      CHAT_PLANNER_ENABLED: "true"\n      CHAT_INTENT_URL:')
+            CONFIG = CONFIG.replace('xianguoji-intent:local',ENV['TEST_IMAGE'].replace('xianguoji-server:', 'xianguoji-intent:'))
+            CONFIG += '\n  planner:\n'+planner
     if not __debug__:
         raise RuntimeError('Assertions must be enabled')
     with tempfile.TemporaryDirectory(prefix=PROJECT) as tmp:
@@ -929,7 +1043,8 @@ if __name__ == '__main__':
         schema = (ROOT/'database/schema.sql').read_text(encoding='utf8')
         tables = re.findall(r'^CREATE TABLE .*?^\) ENGINE=.*?;$', schema, re.M|re.S)
         assert len(tables) >= 36 and not any('INSERT INTO' in t for t in tables)
-        (folder/'init.sql').write_text('SET NAMES utf8mb4;\n'+'\n'.join(tables)+SEED,encoding='utf8')
+        policies = (ROOT/'database/migrations/V20270101__buyer_policies.sql').read_text('utf8')
+        (folder/'init.sql').write_text('SET NAMES utf8mb4;\n'+'\n'.join(tables)+SEED+'\n'+policies,encoding='utf8')
         (folder/'compose.yaml').write_text(CONFIG,encoding='utf8')
         (folder/'sink.js').write_text(SINK,encoding='utf8')
         try:
@@ -938,7 +1053,7 @@ if __name__ == '__main__':
             assert base.startswith('http://127.0.0.1:')
             print('PASS isolated stack ready',flush=True)
             checkout()
-            if not browser_mode and os.environ.get('TEST_INTENT')!='baseline':
+            if not browser_mode and os.environ.get('TEST_INTENT')!='baseline' and os.environ.get('TEST_AGENT')!='1' and os.environ.get('TEST_CART')!='1':
                 alert_test()
                 verify_demo_disabled()
         except Exception:

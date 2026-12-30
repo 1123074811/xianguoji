@@ -155,7 +155,8 @@ def verify_chat(api, sql, redis, compose, no, user, staff_login, browser_mode):
         assert len(api(f'u/chat/messages?size=40&afterId={last-205+i}',token=user)['list'])==min(40,205-i)
     print('PASS idempotent retry, changed payload conflict, 205 same-second messages, cursor and sparse read',flush=True)
 
-    password=secrets.token_hex(14)
+    # Match the staff password policy even when the random hex has no letters.
+    password=secrets.token_hex(14)+'Aa1'
     api('admin/staff',dict(username='helper',name='店员',password=password,role='admin',phone='13800000009'),staff)
     key,answer=secrets.token_hex(16),secrets.token_hex(2)
     redis('SET','captcha:'+key,answer,'EX','60')

@@ -37,12 +37,12 @@ HOLDOUT = [
     ('送货到家要付多少','DELIVERY'),('邮费怎么算','DELIVERY'),
     ('帮我看下代金券','COUPON'),('还有几张代金券呀','COUPON'),
     ('挑点好吃的吧','PRODUCT'),('我想买点零食','PRODUCT'),
-    ('几点下雨','UNKNOWN'),('天气好吗','UNKNOWN'),('我在家','UNKNOWN'),('要开发票','UNKNOWN')
+    ('几点下雨','UNKNOWN'),('天气好吗','UNKNOWN'),('我在家','UNKNOWN'),('要开发票','INVOICE')
 ]
 
 
 def classify(text):
-    for label, marker in [('REFUND','暂未查到退款申请'),('ORDER','备货中'),('HOURS','当前营业'),
+    for label, marker in [('INVOICE','可申请开票'),('REFUND','暂未查到退款申请'),('ORDER','备货中'),('HOURS','当前营业'),
                           ('PICKUP','Test pickup'),('DELIVERY','39.00'),('COUPON','张未使用'),
                           ('PRODUCT','以下规格'),('PRODUCT','没找到符合条件的在售'),('UNKNOWN','转人工')]:
         if marker in text:
