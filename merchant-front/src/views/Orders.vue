@@ -60,30 +60,30 @@
     <div class="bg-white border border-outline-variant rounded-xl overflow-hidden mb-stack-md">
       <div class="flex border-b border-outline-variant overflow-x-auto">
         <button v-for="tab in tabs" :key="tab.value" @click="changeTab(tab.value)"
-          class="px-6 py-4 font-label-bold whitespace-nowrap transition-colors"
+          class="flex-1 xl:flex-none px-2 xl:px-6 py-4 font-label-bold whitespace-nowrap transition-colors"
           :class="activeStatus === tab.value ? 'text-primary border-b-2 border-primary' : 'text-on-surface-variant hover:text-primary border-b-2 border-transparent'">
           {{ tab.label }}
         </button>
       </div>
 
       <!-- Filter Bar -->
-      <div class="p-stack-md grid grid-cols-1 md:grid-cols-4 lg:grid-cols-12 gap-stack-md items-end bg-surface-container-lowest">
-        <div class="lg:col-span-3">
+      <div class="p-stack-md flex flex-wrap gap-stack-md items-end bg-surface-container-lowest">
+        <div class="flex-1 min-w-[180px]">
           <label class="block font-label-bold text-on-surface-variant mb-1">订单号 / 手机号</label>
           <div class="relative">
             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[20px]">search</span>
             <input v-model="filters.keyword" @keydown.enter="applyFilter" class="w-full pl-10 pr-4 py-2 bg-white border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all font-body-md" placeholder="搜索订单..." type="text" />
           </div>
         </div>
-        <div class="lg:col-span-4">
+        <div class="max-w-full">
           <label class="block font-label-bold text-on-surface-variant mb-1">日期范围</label>
           <div class="flex items-center gap-2">
-            <input v-model="filters.startDate" class="flex-1 px-3 py-2 bg-white border border-outline-variant rounded-lg focus:ring-1 focus:ring-primary outline-none font-body-sm" type="date" />
+            <input v-model="filters.startDate" class="w-[156px] min-w-0 px-3 py-2 bg-white border border-outline-variant rounded-lg focus:ring-1 focus:ring-primary outline-none font-body-sm" type="date" />
             <span class="text-on-surface-variant">至</span>
-            <input v-model="filters.endDate" class="flex-1 px-3 py-2 bg-white border border-outline-variant rounded-lg focus:ring-1 focus:ring-primary outline-none font-body-sm" type="date" />
+            <input v-model="filters.endDate" class="w-[156px] min-w-0 px-3 py-2 bg-white border border-outline-variant rounded-lg focus:ring-1 focus:ring-primary outline-none font-body-sm" type="date" />
           </div>
         </div>
-        <div class="lg:col-span-3 col-start-1 lg:col-start-auto flex gap-2">
+        <div class="flex gap-2 w-[210px] ml-auto">
           <button @click="resetFilter" class="flex-1 py-2 bg-surface-container-high hover:bg-surface-variant text-on-surface font-label-bold rounded-lg transition-colors">重置</button>
           <button @click="applyFilter" class="flex-1 py-2 bg-primary text-white font-label-bold rounded-lg transition-colors">应用筛选</button>
         </div>
@@ -95,31 +95,31 @@
       <div v-if="loading" class="text-center text-sm text-slate-400 py-12">加载中...</div>
       <div v-else-if="!orders.length" class="text-center text-sm text-slate-400 py-12">暂无订单</div>
       <div v-else class="overflow-x-auto">
-        <table class="w-full border-collapse">
+        <table class="orders-table w-full xl:min-w-[960px] whitespace-nowrap border-collapse">
           <thead>
             <tr class="bg-surface-container-low border-b border-outline-variant h-12">
-              <th class="px-stack-md text-left font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">订单号</th>
-              <th class="px-stack-md text-left font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">下单时间</th>
+              <th class="px-stack-md text-left font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">订单号<span class="xl:hidden"> / 时间</span></th>
+              <th class="hidden xl:table-cell px-stack-md text-left font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">下单时间</th>
               <th class="px-stack-md text-left font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">客户</th>
               <th class="px-stack-md text-left font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">商品摘要</th>
               <th class="px-stack-md text-right font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">金额</th>
-              <th class="px-stack-md text-center font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">配送方式</th>
-              <th class="px-stack-md text-center font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">订单类型</th>
+              <th class="px-stack-md text-center font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">配送<span class="xl:hidden"> / 类型</span><span class="hidden xl:inline">方式</span></th>
+              <th class="hidden xl:table-cell px-stack-md text-center font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">订单类型</th>
               <th class="px-stack-md text-center font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">状态</th>
               <th class="px-stack-md text-right font-table-header text-table-header text-on-surface-variant uppercase tracking-wider">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-outline-variant">
             <tr v-for="order in orders" :key="order.orderNo" class="hover:bg-[#F1F8E9] transition-colors group">
-              <td class="px-stack-md py-3 font-label-bold text-primary cursor-pointer hover:underline" @click="$router.push(`/orders/${order.orderNo}`)">{{ order.orderNo }}</td>
-              <td class="px-stack-md py-3 font-body-sm text-on-surface-variant">{{ order.createdAt }}</td>
+              <td class="px-stack-md py-3 font-label-bold text-primary cursor-pointer hover:underline" @click="$router.push(`/orders/${order.orderNo}`)">{{ order.orderNo }}<div class="xl:hidden font-normal text-xs text-on-surface-variant">{{ orderTime(order.createdAt) }}</div></td>
+              <td class="hidden xl:table-cell px-stack-md py-3 font-body-sm text-on-surface-variant">{{ orderTime(order.createdAt) }}</td>
               <td class="px-stack-md py-3">
-                <div class="font-label-bold text-on-surface">{{ order.consignee }}</div>
+                <div class="font-label-bold text-on-surface">{{ order.consignee || '—' }}</div>
                 <div class="text-[10px] text-on-surface-variant">{{ order.consigneePhone }}</div>
               </td>
               <td class="px-stack-md py-3">
                 <div class="flex flex-col">
-                  <span class="font-body-md text-on-surface truncate max-w-[200px]">{{ summarizeItems(order.items) }}</span>
+                  <span class="font-body-md text-on-surface truncate max-w-[96px] xl:max-w-[200px]">{{ summarizeItems(order.items) }}</span>
                   <span class="text-[11px] text-on-surface-variant">共 {{ order.items.length }} 项 / {{ totalQuantity(order.items) }} 件</span>
                 </div>
               </td>
@@ -129,8 +129,9 @@
                   <span class="material-symbols-outlined text-[14px]">{{ order.deliveryType === 1 ? 'local_shipping' : 'storefront' }}</span>
                   {{ order.deliveryType === 1 ? '配送' : '自提' }}
                 </span>
+                <div class="xl:hidden text-xs mt-1 text-on-surface-variant">{{ order.groupBuyInstanceId ? '拼团' : '单独购买' }}</div>
               </td>
-              <td class="px-stack-md py-3 text-center">
+              <td class="hidden xl:table-cell px-stack-md py-3 text-center">
                 <span v-if="order.groupBuyInstanceId" class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-green-50 text-green-700 border border-green-200">
                   <span class="material-symbols-outlined text-[14px]">groups</span>
                   拼团
@@ -220,36 +221,14 @@
 </template>
 
 <script setup lang="ts">
+import { orderTabs as tabs, statusBadge, orderTime } from '@/utils/orderStatus';
 import { ref, computed, onMounted } from 'vue';
 import { adminOrderApi } from '@/api/modules/order';
 import type { AdminOrderVO, AdminOrderItemVO } from '@/api/types/order';
 import Popconfirm from '@/components/Popconfirm.vue';
 import PopInput from '@/components/PopInput.vue';
 
-const tabs: { label: string; value?: number }[] = [
-  { label: '全部' },
-  { label: '待付款', value: 0 },
-  { label: '待接单', value: 1 },
-  { label: '备货中', value: 2 },
-  { label: '配送中', value: 3 },
-  { label: '待自提', value: 4 },
-  { label: '已完成', value: 5 },
-  { label: '已取消', value: 6 },
-  { label: '退款中', value: 7 },
-  { label: '已退款', value: 8 },
-];
 
-const STATUS_MAP: Record<number, { label: string; cls: string }> = {
-  0: { label: '待付款', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
-  1: { label: '待接单', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
-  2: { label: '备货中', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
-  3: { label: '配送中', cls: 'bg-green-50 text-green-700 border-green-200' },
-  4: { label: '待自提', cls: 'bg-green-50 text-green-700 border-green-200' },
-  5: { label: '已完成', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
-  7: { label: '退款中', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
-  8: { label: '已退款', cls: 'bg-purple-100 text-purple-700 border-purple-300' },
-  6: { label: '已取消', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
-};
 
 const activeStatus = ref<number | undefined>(undefined);
 const filters = ref({ keyword: '', startDate: '', endDate: '' });
@@ -263,9 +242,6 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / size.value
 const pageStart = computed(() => (orders.value.length ? (page.value - 1) * size.value + 1 : 0));
 const pageEnd = computed(() => (page.value - 1) * size.value + orders.value.length);
 
-function statusBadge(s: number) {
-  return STATUS_MAP[s] || { label: `状态${s}`, cls: 'bg-slate-100 text-slate-600 border-slate-200' };
-}
 function summarizeItems(items: AdminOrderItemVO[]) {
   if (!items?.length) return '-';
   const head = items.slice(0, 2).map((i) => i.productName).join(', ');
@@ -363,3 +339,9 @@ async function replyTicket(id:number,text:string){
 function refreshAll(){return Promise.all([loadOrders(),loadRequests()])}
 onMounted(refreshAll);
 </script>
+
+<style scoped>
+@media (max-width: 1279px) {
+  .orders-table :is(td, th) { padding-inline: 8px; }
+}
+</style>

@@ -88,7 +88,7 @@
         <h3 class="font-label-bold text-slate-900 mb-4">订单信息</h3>
         <div class="space-y-3 text-sm">
           <div class="flex justify-between"><span class="text-slate-500">订单号</span><span class="font-medium text-primary">{{ order.orderNo }}</span></div>
-          <div class="flex justify-between"><span class="text-slate-500">下单时间</span><span class="font-medium">{{ order.createdAt }}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">下单时间</span><span class="font-medium">{{ orderTime(order.createdAt) }}</span></div>
           <div v-if="order.payTime" class="flex justify-between"><span class="text-slate-500">支付时间</span><span class="font-medium">{{ order.payTime }}</span></div>
           <div class="flex justify-between"><span class="text-slate-500">备注</span><span class="font-medium" :class="order.userRemark ? '' : 'text-slate-400'">{{ order.userRemark || '无' }}</span></div>
         </div>
@@ -171,6 +171,7 @@
 </template>
 
 <script setup lang="ts">
+import { statusBadge, orderTime } from '@/utils/orderStatus';
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAdminStore } from '@/stores/admin';
@@ -208,21 +209,7 @@ async function saveDispatch(){
 }
 const loadError = ref(false);
 
-const STATUS_MAP: Record<number, { label: string; cls: string }> = {
-  0: { label: '待付款', cls: 'bg-surface-variant text-on-surface-variant border-outline-variant' },
-  1: { label: '待接单', cls: 'bg-tertiary-fixed text-on-tertiary-fixed-variant border-tertiary-container/20' },
-  2: { label: '备货中', cls: 'bg-primary-fixed text-on-primary-fixed-variant border-primary/20' },
-  3: { label: '配送中', cls: 'bg-secondary-fixed text-on-secondary-fixed-variant border-secondary/20' },
-  4: { label: '待自提', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
-  5: { label: '已完成', cls: 'bg-surface-variant text-on-surface-variant border-outline-variant' },
-  7: { label: '退款中', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
-  8: { label: '已退款', cls: 'bg-purple-100 text-purple-700 border-purple-300' },
-  6: { label: '已取消', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
-};
 
-function statusBadge(s: number) {
-  return STATUS_MAP[s] || { label: `状态${s}`, cls: 'bg-slate-100 text-slate-600 border-slate-200' };
-}
 
 const progressSteps = computed(() => {
   if (!order.value) return [];

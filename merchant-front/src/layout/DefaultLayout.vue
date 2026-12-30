@@ -57,8 +57,8 @@
           <router-link to="/messages" class="text-slate-500 hover:text-primary transition-colors">
             <span class="material-symbols-outlined">mail</span>
           </router-link>
-          <div class="w-8 h-8 rounded-full overflow-hidden border border-slate-200 bg-slate-100">
-            <img alt="商家管理员" class="w-full h-full object-cover" src="https://ui-avatars.com/api/?name=张&background=2e7d32&color=fff" />
+          <div class="w-8 h-8 rounded-full flex items-center justify-center bg-primary text-white" role="img" aria-label="当前员工">
+            <span class="material-symbols-outlined" aria-hidden="true">person</span>
           </div>
         </div>
       </div>
