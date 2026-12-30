@@ -25,7 +25,7 @@ class UrlSecurityUtilTest {
         @DisplayName("TC-UT-COMMON-URL-001: 合法公网 HTTPS URL 应通过")
         void shouldAccept_validPublicHttpsUrl() {
             assertDoesNotThrow(() ->
-                    UrlSecurityUtil.validatePublicHttpUrl("https://img.xianguoji.com/product/1.jpg"));
+                    UrlSecurityUtil.validatePublicHttpUrl("https://93.184.216.34/product/1.jpg"));
         }
 
         @Test

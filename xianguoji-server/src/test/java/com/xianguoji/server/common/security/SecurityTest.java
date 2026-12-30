@@ -192,7 +192,7 @@ class SecurityTest {
         @DisplayName("合法公网 HTTPS URL 应通过")
         void validatePublicHttpUrl_shouldAccept_whenValidPublicUrl() {
             assertDoesNotThrow(() ->
-                    UrlSecurityUtil.validatePublicHttpUrl("https://img.xianguoji.com/product/1.jpg"));
+                    UrlSecurityUtil.validatePublicHttpUrl("https://93.184.216.34/product/1.jpg"));
         }
 
         @Test
@@ -285,7 +285,8 @@ class SecurityTest {
         void xss_shouldEscape_whenEventAttribute() {
             String xssPayload = "<img onerror=\"alert('xss')\" src=x>";
             String escaped = escapeHtml(xssPayload);
-            assertFalse(escaped.contains("onerror="));
+            assertEquals("&lt;img onerror=&quot;alert(&#x27;xss&#x27;)&quot; src=x&gt;", escaped);
+            assertFalse(escaped.contains("<img"));
         }
 
         @Test

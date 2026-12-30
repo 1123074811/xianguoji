@@ -58,7 +58,7 @@ class LoginAttemptManagerTest {
             when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
             when(valueOps.increment(contains("account:admin"))).thenReturn(5L);
             when(valueOps.increment(contains("ip:"))).thenReturn(1L);
-            when(stringRedisTemplate.hasKey(startsWith("xgj:auth:lock:account:"))).thenReturn(true);
+            when(stringRedisTemplate.hasKey(startsWith("xgj:auth:lock:account:"))).thenReturn(false, true);
             when(stringRedisTemplate.hasKey(startsWith("xgj:auth:lock:ip:"))).thenReturn(false);
 
             // 第5次失败后 checkLocked 应检测到锁定
@@ -74,7 +74,7 @@ class LoginAttemptManagerTest {
             when(valueOps.increment(contains("account:"))).thenReturn(1L);
             when(valueOps.increment(contains("ip:192.168.1.1"))).thenReturn(5L);
             when(stringRedisTemplate.hasKey(startsWith("xgj:auth:lock:account:"))).thenReturn(false);
-            when(stringRedisTemplate.hasKey(startsWith("xgj:auth:lock:ip:"))).thenReturn(true);
+            when(stringRedisTemplate.hasKey(startsWith("xgj:auth:lock:ip:"))).thenReturn(false, true);
 
             BizException ex = assertThrows(BizException.class,
                     () -> loginAttemptManager.recordFail("user1", "192.168.1.1"));

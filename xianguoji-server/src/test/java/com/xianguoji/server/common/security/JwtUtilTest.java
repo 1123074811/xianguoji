@@ -116,8 +116,10 @@ class JwtUtilTest {
     void parse_shouldThrowException_whenTokenSignatureIsTampered() {
         String token = jwtUtil.issueUserAccessToken(12345L, "fp");
 
-        // 篡改token（修改最后一个字符）
-        String tamperedToken = token.substring(0, token.length() - 1) + "X";
+        // 固定改动签名首字符并确保与原值不同，避免测试偶发使用等价的输入。
+        int start = token.lastIndexOf('.') + 1;
+        char replacement = token.charAt(start) == 'A' ? 'B' : 'A';
+        String tamperedToken = token.substring(0, start) + replacement + token.substring(start + 1);
 
         BizException exception = assertThrows(BizException.class, () -> jwtUtil.parse(tamperedToken));
         // TOKEN_INVALID or similar error code
