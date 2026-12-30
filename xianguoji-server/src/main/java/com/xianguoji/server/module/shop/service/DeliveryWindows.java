@@ -15,6 +15,16 @@ public final class DeliveryWindows {
         return setting.getBaseFee();
     }
 
+    public static java.math.BigDecimal minimum(DeliverySetting setting) {
+        return setting == null || setting.getMinOrderAmount() == null
+                ? java.math.BigDecimal.ZERO : setting.getMinOrderAmount();
+    }
+
+    public static void requireMinimum(java.math.BigDecimal goods, DeliverySetting setting) {
+        if (goods.compareTo(minimum(setting)) < 0)
+            throw new BizException(ResultCode.BIZ_ERROR, "未达到起送金额 " + minimum(setting));
+    }
+
     private DeliveryWindows() {}
 
     public static List<String> available(DeliverySetting setting) {
@@ -49,22 +59,35 @@ public final class DeliveryWindows {
         return time == null || time.isBlank() ? null : time;
     }
 
-    private static void checkArea(DeliverySetting ds, UserAddress addr) {
-        if(ds.getServiceArea()==null) return;
-        if (!(ds.getServiceArea() instanceof Map<?,?> area)
+    private record Circle(double longitude, double latitude, double radius) {}
+
+    public static void validateArea(Object value) {
+        if (value != null) parseArea(value);
+    }
+
+    private static Circle parseArea(Object value) {
+        if (!(value instanceof Map<?,?> area)
                 || !(area.get("center") instanceof List<?> center) || center.size() != 2
                 || !(center.get(0) instanceof Number lng) || !(center.get(1) instanceof Number lat)
+                || !Double.isFinite(lng.doubleValue()) || !Double.isFinite(lat.doubleValue())
                 || Math.abs(lng.doubleValue()) > 180 || Math.abs(lat.doubleValue()) > 90
-                || !(area.get("radius") instanceof Number radius) || radius.doubleValue() <= 0)
-            throw new BizException(ResultCode.BIZ_ERROR,"配送范围未配置完整，请联系门店");
+                || !(area.get("radius") instanceof Number radius)
+                || !Double.isFinite(radius.doubleValue()) || radius.doubleValue() <= 0)
+            throw new BizException(ResultCode.BIZ_ERROR,"请检查配送中心的经纬度和配送半径");
+        return new Circle(lng.doubleValue(), lat.doubleValue(), radius.doubleValue());
+    }
+
+    private static void checkArea(DeliverySetting ds, UserAddress addr) {
+        if (ds.getServiceArea() == null) return;
+        var circle = parseArea(ds.getServiceArea());
         if (addr == null || addr.getLatitude() == null || addr.getLongitude() == null
                 || Math.abs(addr.getLatitude().doubleValue()) > 90 || Math.abs(addr.getLongitude().doubleValue()) > 180)
             throw new BizException(ResultCode.BIZ_ERROR,"请先定位收货地址以校验配送范围，或改用自提");
         double y=Math.toRadians(addr.getLatitude().doubleValue());
-        double cy=Math.toRadians(lat.doubleValue());
-        double dx=Math.toRadians(addr.getLongitude().doubleValue() - lng.doubleValue());
+        double cy=Math.toRadians(circle.latitude());
+        double dx=Math.toRadians(addr.getLongitude().doubleValue() - circle.longitude());
         double a=Math.pow(Math.sin((y-cy)/2),2)+Math.cos(y)*Math.cos(cy)*Math.pow(Math.sin(dx/2),2);
-        if(12742000*Math.asin(Math.sqrt(Math.min(1,a)))>radius.doubleValue())
+        if(12742000*Math.asin(Math.sqrt(Math.min(1,a)))>circle.radius())
             throw new BizException(ResultCode.BIZ_ERROR,"超出配送范围，请更换地址或选择自提");
     }
 }

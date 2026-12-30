@@ -9,6 +9,17 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DeliveryWindowsTest {
+    @Test void validateServiceAreaBeforeSaving() {
+        DeliveryWindows.validateArea(null);
+        DeliveryWindows.validateArea(Map.of("center", List.of(120, 30), "radius", 1250));
+        for (Object center : List.of(List.of(181, 0), List.of(0, -91), List.of(1), List.of(0, "1"))) {
+            assertThrows(BizException.class, () -> DeliveryWindows.validateArea(Map.of("center", center, "radius", 1250)));
+        }
+        for (Object radius : List.of(0, -1, "0", Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertThrows(BizException.class, () -> DeliveryWindows.validateArea(Map.of("center", List.of(0, 0), "radius", radius)));
+        }
+    }
+
     @Test
     void skipsExpiredAndMalformedSlotsAndKeepsTheDateAcrossYearEnd() {
         DeliverySetting setting = new DeliverySetting();

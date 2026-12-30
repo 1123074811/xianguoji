@@ -25,6 +25,7 @@ export interface AdminDeliverySettingVO {
 }
 
 export interface AdminPickupPointVO {
+  status: number;
   id: number;
   name: string;
   address: string;

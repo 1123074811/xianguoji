@@ -11,10 +11,14 @@ declare global {
 let loadingPromise: Promise<any> | null = null
 
 export function isAmapKeyConfigured(): boolean {
-  return !!import.meta.env.VITE_AMAP_KEY
+  // 同源容器仅允许本站脚本，使用坐标表单，不加载第三方地图。
+  return import.meta.env.VITE_API_BASE !== 'same-origin' && !!import.meta.env.VITE_AMAP_KEY
 }
 
 export function loadAmap(plugins: string[] = []): Promise<any> {
+  if (import.meta.env.VITE_API_BASE === 'same-origin') {
+    return Promise.reject(new Error('同源部署使用坐标表单'))
+  }
   if (window.AMap) return Promise.resolve(window.AMap)
   if (loadingPromise) return loadingPromise
 

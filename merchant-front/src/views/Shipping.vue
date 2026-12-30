@@ -27,7 +27,7 @@
         <div class="grid grid-cols-2 gap-6">
           <div v-for="(point, idx) in pickupPoints" :key="point.id" class="bg-white border border-outline-variant p-6 rounded-xl hover:shadow-md transition-shadow group relative overflow-hidden">
             <div class="absolute top-0 right-0 p-4">
-              <span class="text-xs font-bold px-2.5 py-1 rounded-full uppercase bg-green-100 text-green-700">运营中</span>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full" :class="point.status === 1 ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-600'">{{ point.status === 1 ? '运营中' : '已停用' }}</span>
             </div>
             <div class="mb-4">
               <div class="w-12 h-12 rounded-lg flex items-center justify-center mb-4 group-hover:scale-110 transition-transform" :class="getPointIconBg(idx)">
@@ -68,46 +68,35 @@
           </button>
         </div>
 
-        <!-- Delivery Range Map Section -->
-        <div class="bg-white border border-outline-variant rounded-xl overflow-hidden shadow-sm">
-          <div class="p-6 border-b border-slate-100 flex justify-between items-center">
+        <section class="bg-white border border-outline-variant rounded-xl overflow-hidden shadow-sm">
+          <div class="p-6 flex items-center justify-between gap-4">
             <div>
               <h2 class="font-h2 text-h2 text-on-surface">配送服务范围</h2>
-              <p class="font-body-sm text-body-sm text-slate-500">定义标准配送和高级配送的地理边界。</p>
+              <p class="text-sm text-slate-500 mt-1">按收货地址到配送中心的直线距离判断是否可送。</p>
             </div>
-            <div class="flex items-center gap-3">
-              <label class="flex items-center gap-2 text-xs text-slate-600">
-                半径
-                <input v-model.number="serviceRadiusKm" type="number" min="1" max="50" step="1" class="w-16 px-2 py-1 border border-slate-200 rounded text-center" />
-                km
-              </label>
-              <button @click="saveServiceArea" :disabled="!mapReady || saving" class="px-4 py-1.5 bg-primary text-white text-xs font-label-bold rounded-lg hover:bg-primary/90 disabled:opacity-50 transition-colors">
-                {{ saving ? '保存中…' : '保存范围' }}
-              </button>
-            </div>
+            <button @click="saveServiceArea" :disabled="!areaValid || saving" class="px-5 py-2 bg-primary text-sm text-white font-label-bold rounded-lg disabled:opacity-50">
+              {{ saving ? '保存中…' : '保存范围' }}
+            </button>
           </div>
-          <div class="h-96 w-full relative">
-            <div ref="rangeMapRef" class="w-full h-full"></div>
-            <div v-if="mapError" class="absolute inset-0 bg-slate-100 flex flex-col items-center justify-center text-center px-6">
-              <span class="material-symbols-outlined text-slate-300 text-5xl">map_search</span>
-              <p class="text-sm text-slate-500 mt-2">{{ mapError }}</p>
-              <p class="text-xs text-slate-400 mt-1">请在 .env 中配置 VITE_AMAP_KEY 后重新启动</p>
-            </div>
+          <div class="px-6 grid grid-cols-3 gap-4 text-sm text-slate-700">
+            <label>中心经度
+              <input v-model.number="lng" type="number" min="-180" max="180" step="0.000001" class="mt-2 w-full px-3 py-2 border rounded-lg" placeholder="−180 至 180" />
+            </label>
+            <label>中心纬度
+              <input v-model.number="lat" type="number" min="-90" max="90" step="0.000001" class="mt-2 w-full px-3 py-2 border rounded-lg" placeholder="−90 至 90" />
+            </label>
+            <label>配送半径（公里）
+              <input v-model.number="serviceRadiusKm" type="number" min="0.001" max="50" step="0.001" class="mt-2 w-full px-3 py-2 border rounded-lg" placeholder="最多 50 公里" />
+            </label>
           </div>
-          <div class="p-4 bg-surface-container-low flex items-center justify-between">
-            <div class="flex gap-4">
-              <div class="flex items-center gap-2">
-                <span class="w-3 h-3 bg-primary rounded-full"></span>
-                <span class="text-xs font-medium">配送范围 ({{ serviceRadiusKm }}km)</span>
-              </div>
-              <div class="flex items-center gap-2">
-                <span class="w-3 h-3 bg-amber-500 rounded-full"></span>
-                <span class="text-xs font-medium">自提点</span>
-              </div>
-            </div>
-            <span class="text-xs text-slate-400">基于高德地图 · 共 {{ pickupPoints.length }} 个站点</span>
+          <div class="px-6 py-4 flex flex-wrap items-center gap-2 text-sm">
+            <span v-if="!settingsLoaded" class="text-slate-500">请先加载配送设置</span>
+            <span v-else-if="!areaValid" class="text-amber-800">请填写有效坐标和 0.001 至 50 公里的半径。</span>
+            <span v-else class="text-slate-500">范围内的地址还需满足起送价。</span>
+            <button v-for="point in centers" :key="point.id" class="px-3 py-1 bg-emerald-50 text-primary rounded-full" @click="useCenter(point)">以{{ point.name }}为中心</button>
           </div>
-        </div>
+          <div v-if="showMap" ref="rangeMapRef" class="h-80 w-full"></div>
+        </section>
       </div>
 
     </div>
@@ -127,24 +116,24 @@
               <label class="block font-label-bold text-label-bold text-slate-700 mb-2">起送价</label>
               <div class="relative">
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">¥</span>
-                <input v-model="deliverySetting.minOrderAmount" class="w-full pl-8 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-primary focus:border-primary outline-none" type="number" />
+                <input v-model="deliverySetting.minOrderAmount" class="w-full pl-8 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-primary focus:border-primary outline-none" type="number" min="0" max="99999999.99" step="0.01" />
               </div>
             </div>
             <div>
               <label class="block font-label-bold text-label-bold text-slate-700 mb-2">基础配送费</label>
               <div class="relative">
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">¥</span>
-                <input v-model="deliverySetting.baseFee" class="w-full pl-8 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-primary focus:border-primary outline-none" type="number" />
+                <input v-model="deliverySetting.baseFee" class="w-full pl-8 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-primary focus:border-primary outline-none" type="number" min="0" max="99999999.99" step="0.01" />
               </div>
             </div>
             <div>
               <label class="block font-label-bold text-label-bold text-slate-700 mb-2">免运费阈值</label>
               <div class="relative">
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">¥</span>
-                <input v-model="deliverySetting.freeAmount" class="w-full pl-8 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-primary focus:border-primary outline-none" type="number" />
+                <input v-model="deliverySetting.freeAmount" class="w-full pl-8 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-primary focus:border-primary outline-none" type="number" min="0" max="99999999.99" step="0.01" />
               </div>
             </div>
-            <button @click="saveDeliverySetting" :disabled="saving" class="w-full py-3 bg-secondary-container text-on-secondary-container font-label-bold rounded-lg hover:bg-secondary-container/80 transition-colors disabled:opacity-50">
+            <button @click="saveDeliverySetting" :disabled="saving || !settingsLoaded" class="w-full py-3 bg-secondary-container text-on-secondary-container font-label-bold rounded-lg hover:bg-secondary-container/80 transition-colors disabled:opacity-50">
               {{ saving ? '保存中...' : '更新定价' }}
             </button>
           </div>
@@ -234,35 +223,35 @@
             <span class="material-symbols-outlined text-slate-500">close</span>
           </button>
         </div>
-        <div class="flex-1 overflow-auto grid grid-cols-1 md:grid-cols-2 gap-0">
+        <div class="flex-1 overflow-auto grid grid-cols-1" :class="{ 'md:grid-cols-2': showMap }">
           <!-- Left: form -->
           <div class="p-6 space-y-4 border-r border-slate-100">
             <div>
               <label class="block text-xs font-label-bold text-slate-700 mb-1">名称 *</label>
-              <input v-model="modalForm.name" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" placeholder="如：文三路自提点" />
+              <input v-model.trim="modalForm.name" maxlength="64" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" placeholder="如：文三路自提点" />
             </div>
             <div>
               <label class="block text-xs font-label-bold text-slate-700 mb-1">地址 *</label>
-              <input v-model="modalForm.address" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" placeholder="点击右侧地图选择，或手动输入" />
+              <input v-model.trim="modalForm.address" maxlength="255" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" placeholder="请填写完整地址" />
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-xs font-label-bold text-slate-700 mb-1">联系电话</label>
-                <input v-model="modalForm.phone" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" />
+                <input v-model.trim="modalForm.phone" maxlength="20" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" />
               </div>
               <div>
                 <label class="block text-xs font-label-bold text-slate-700 mb-1">营业时间</label>
-                <input v-model="modalForm.businessHours" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" placeholder="08:00-22:00" />
+                <input v-model.trim="modalForm.businessHours" maxlength="64" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" placeholder="08:00-22:00" />
               </div>
             </div>
             <div class="grid grid-cols-3 gap-3">
               <div>
-                <label class="block text-xs font-label-bold text-slate-700 mb-1">经度</label>
-                <input v-model.number="modalForm.longitude" type="number" step="0.000001" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" />
+                <label class="block text-xs font-label-bold text-slate-700 mb-1">经度 *</label>
+                <input v-model.number="modalForm.longitude" min="-180" max="180" type="number" step="0.000001" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" />
               </div>
               <div>
-                <label class="block text-xs font-label-bold text-slate-700 mb-1">纬度</label>
-                <input v-model.number="modalForm.latitude" type="number" step="0.000001" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" />
+                <label class="block text-xs font-label-bold text-slate-700 mb-1">纬度 *</label>
+                <input v-model.number="modalForm.latitude" min="-90" max="90" type="number" step="0.000001" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary outline-none" />
               </div>
               <div>
                 <label class="block text-xs font-label-bold text-slate-700 mb-1">排序</label>
@@ -271,17 +260,10 @@
             </div>
             <div class="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-700 flex gap-2">
               <span class="material-symbols-outlined text-sm">info</span>
-              <span>右侧地图可拖拽 / 点击选点；选点后将自动反向解析地址。</span>
+              <span>{{ showMap ? '可在地图上选点并自动填写地址。' : '请核对地址和经纬度。买家查看的自提距离由这些坐标计算。' }}</span>
             </div>
           </div>
-          <!-- Right: map picker -->
-          <div class="relative">
-            <div ref="modalMapRef" class="w-full h-full min-h-[300px]"></div>
-            <div v-if="mapError" class="absolute inset-0 bg-slate-100 flex flex-col items-center justify-center text-center px-6">
-              <span class="material-symbols-outlined text-slate-300 text-5xl">map_search</span>
-              <p class="text-sm text-slate-500 mt-2">{{ mapError }}</p>
-            </div>
-          </div>
+          <div v-if="showMap" ref="modalMapRef" class="w-full h-full min-h-[300px]"></div>
         </div>
         <div class="px-6 py-4 border-t border-slate-100 flex justify-end gap-3 bg-slate-50">
           <button @click="closeModal" class="px-5 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-white text-sm">取消</button>
@@ -295,7 +277,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { statApi } from '@/api/modules/stat'
 import { adminShopApi } from '@/api/modules/shop'
 import type { AdminPickupPointVO, AdminDeliverySettingVO } from '@/api/types/shop'
@@ -312,12 +294,21 @@ const saving = ref(false)
 // ===== 地图相关 =====
 const rangeMapRef = ref<HTMLDivElement | null>(null)
 const modalMapRef = ref<HTMLDivElement | null>(null)
-const mapError = ref('')
-const mapReady = ref(false)
-const serviceRadiusKm = ref(15)
-
-// 默认中心：杭州市文三路（与 shop 种子数据一致）
-const defaultCenter: [number, number] = [120.130202, 30.281797]
+const showMap = ref(isAmapKeyConfigured())
+const settingsLoaded = ref(false)
+const lng = ref<number>()
+const lat = ref<number>()
+const serviceRadiusKm = ref<number>()
+function validCoordinate(x: unknown, y: unknown) {
+  return typeof x === 'number' && Math.abs(x) <= 180 && typeof y === 'number' && Math.abs(y) <= 90
+}
+const centers = computed(() => pickupPoints.value.filter(p => p.status === 1 && validCoordinate(p.longitude, p.latitude)))
+const areaValid = computed(() => settingsLoaded.value && validCoordinate(lng.value, lat.value) &&
+  typeof serviceRadiusKm.value === 'number' && serviceRadiusKm.value >= 0.001 && serviceRadiusKm.value <= 50)
+function useCenter(point: AdminPickupPointVO) {
+  lng.value = point.longitude
+  lat.value = point.latitude
+}
 
 let AMap: any = null
 let rangeMap: any = null
@@ -329,52 +320,46 @@ let geocoder: any = null
 
 async function ensureAmap() {
   if (AMap) return AMap
-  if (!isAmapKeyConfigured()) {
-    mapError.value = '未配置高德地图 Key'
-    throw new Error('no key')
-  }
   try {
     AMap = await loadAmap(['AMap.Geocoder'])
     geocoder = new AMap.Geocoder({})
     return AMap
-  } catch (e: any) {
-    mapError.value = e?.message || '地图加载失败'
+  } catch (e) {
+    showMap.value = false
     throw e
   }
 }
 
 async function initRangeMap() {
   await nextTick()
-  if (!rangeMapRef.value) return
+  if (!showMap.value || !rangeMapRef.value) return
   try {
     await ensureAmap()
   } catch {
     return
   }
-  rangeMap = new AMap.Map(rangeMapRef.value, {
-    zoom: 12,
-    center: getServiceCenter(),
+  if (!rangeMapRef.value) return
+  rangeMap = new AMap.Map(rangeMapRef.value, { zoom: 12 })
+  rangeMap.on('click', (e: any) => {
+    lng.value = Number(e.lnglat.getLng().toFixed(6))
+    lat.value = Number(e.lnglat.getLat().toFixed(6))
   })
-  rangeCircle = new AMap.Circle({
-    center: getServiceCenter(),
-    radius: serviceRadiusKm.value * 1000,
-    strokeColor: '#2e7d32',
-    strokeOpacity: 0.6,
-    strokeWeight: 2,
-    fillColor: '#2e7d32',
-    fillOpacity: 0.12,
-  })
-  rangeCircle.setMap(rangeMap)
+  drawArea()
   refreshRangeMarkers()
-  mapReady.value = true
 }
 
-function getServiceCenter(): [number, number] {
-  const sa: any = deliverySetting.value.serviceArea
-  if (sa && Array.isArray(sa.center) && sa.center.length === 2) {
-    return [Number(sa.center[0]), Number(sa.center[1])]
-  }
-  return defaultCenter
+function drawArea() {
+  if (!rangeMap) return
+  rangeCircle?.setMap(null)
+  if (!areaValid.value) return
+  const center = [lng.value, lat.value]
+  rangeMap.setCenter(center)
+  rangeCircle = new AMap.Circle({
+    center, radius: Math.round(serviceRadiusKm.value! * 1000),
+    strokeColor: '#2e7d32', strokeOpacity: 0.6, strokeWeight: 2,
+    fillColor: '#2e7d32', fillOpacity: 0.12,
+  })
+  rangeCircle.setMap(rangeMap)
 }
 
 function refreshRangeMarkers() {
@@ -382,7 +367,7 @@ function refreshRangeMarkers() {
   rangeMarkers.forEach(m => m.setMap(null))
   rangeMarkers = []
   pickupPoints.value.forEach(p => {
-    if (p.longitude && p.latitude) {
+    if (validCoordinate(p.longitude, p.latitude)) {
       const marker = new AMap.Marker({
         position: [Number(p.longitude), Number(p.latitude)],
         title: p.name,
@@ -393,23 +378,17 @@ function refreshRangeMarkers() {
   })
 }
 
-watch(serviceRadiusKm, v => {
-  if (rangeCircle) rangeCircle.setRadius((Number(v) || 0) * 1000)
-})
+watch([lng, lat, serviceRadiusKm], drawArea)
 
 watch(pickupPoints, () => refreshRangeMarkers(), { deep: true })
 
 async function saveServiceArea() {
-  if (!rangeCircle) return
+  if (!areaValid.value || saving.value) return
   saving.value = true
   try {
-    const center = rangeCircle.getCenter()
-    const payload = {
-      ...deliverySetting.value,
-      serviceArea: { center: [center.lng, center.lat], radius: serviceRadiusKm.value * 1000 },
-    }
-    await adminShopApi.updateDeliverySetting(payload)
-    deliverySetting.value = payload
+    const serviceArea = { center: [lng.value, lat.value], radius: Math.round(serviceRadiusKm.value! * 1000) }
+    await adminShopApi.updateDeliverySetting({ serviceArea })
+    deliverySetting.value.serviceArea = serviceArea
     toast.success('配送范围已保存')
   } catch (e) {
     console.warn('保存配送范围失败', e)
@@ -425,7 +404,7 @@ const modalOpen = ref(false)
 const modalForm = ref<PickupForm>({})
 
 function emptyForm(): PickupForm {
-  return { name: '', address: '', phone: '', businessHours: '08:00-22:00', longitude: defaultCenter[0], latitude: defaultCenter[1], sort: 0 }
+  return { name: '', address: '', phone: '', businessHours: '', status: 1, sort: 0 }
 }
 
 async function openCreateModal() {
@@ -451,19 +430,19 @@ function closeModal() {
 
 async function initModalMap() {
   await nextTick()
-  if (!modalMapRef.value) return
+  if (!showMap.value || !modalMapRef.value) return
   try {
     await ensureAmap()
   } catch {
     return
   }
-  const center: [number, number] = [
-    Number(modalForm.value.longitude) || defaultCenter[0],
-    Number(modalForm.value.latitude) || defaultCenter[1],
-  ]
+  if (!modalMapRef.value || !modalOpen.value) return
+  const { longitude, latitude } = modalForm.value
+  const hasPosition = validCoordinate(longitude, latitude)
+  const center = hasPosition ? [longitude, latitude] : areaValid.value ? [lng.value, lat.value] : undefined
   modalMap = new AMap.Map(modalMapRef.value, { zoom: 14, center })
   modalMarker = new AMap.Marker({ position: center, draggable: true })
-  modalMarker.setMap(modalMap)
+  if (hasPosition) modalMarker.setMap(modalMap)
   modalMap.on('click', (e: any) => {
     setModalPos([e.lnglat.getLng(), e.lnglat.getLat()])
   })
@@ -475,10 +454,14 @@ async function initModalMap() {
 function setModalPos(lnglat: [number, number]) {
   modalForm.value.longitude = Number(lnglat[0].toFixed(6))
   modalForm.value.latitude = Number(lnglat[1].toFixed(6))
-  if (modalMarker) modalMarker.setPosition(lnglat)
+  modalMarker?.setMap(modalMap)
+  modalMarker?.setPosition(lnglat)
   // 反向地理编码自动填地址
   if (geocoder) {
+    const form = modalForm.value
+    const { address, longitude, latitude } = form
     geocoder.getAddress(lnglat, (status: string, result: any) => {
+      if (form !== modalForm.value || address !== form.address || longitude !== form.longitude || latitude !== form.latitude) return
       if (status === 'complete' && result.regeocode) {
         modalForm.value.address = result.regeocode.formattedAddress
       }
@@ -488,8 +471,12 @@ function setModalPos(lnglat: [number, number]) {
 
 async function submitModal() {
   const f = modalForm.value
-  if (!f.name || !f.address) {
+  if (!f.name?.trim() || !f.address?.trim()) {
     toast.warning('请填写名称与地址')
+    return
+  }
+  if (!validCoordinate(f.longitude, f.latitude)) {
+    toast.warning('请填写有效的经度和纬度')
     return
   }
   saving.value = true
@@ -524,18 +511,29 @@ async function loadDeliverySetting() {
   try {
     deliverySetting.value = (await adminShopApi.deliverySetting()) || {}
     const sa: any = deliverySetting.value.serviceArea
-    if (sa && sa.radius) serviceRadiusKm.value = Math.round(Number(sa.radius) / 1000)
+    if (Array.isArray(sa?.center)) {
+      lng.value = sa.center[0]
+      lat.value = sa.center[1]
+    }
+    if (sa?.radius > 0) serviceRadiusKm.value = Number(sa.radius) / 1000
+    settingsLoaded.value = true
   } catch (e) {
-    console.warn('加载配送设置失败', e)
+    toast.error('配送设置加载失败，请刷新重试')
   }
 }
 
 async function saveDeliverySetting() {
+  const { minOrderAmount, baseFee, freeAmount } = deliverySetting.value
+  if (![minOrderAmount, baseFee, freeAmount].every(n => /^\d{1,8}(\.\d{1,2})?$/.test(String(n)))) {
+    toast.warning('请输入非负金额，最多保留两位小数')
+    return
+  }
   saving.value = true
   try {
-    await adminShopApi.updateDeliverySetting(deliverySetting.value)
+    await adminShopApi.updateDeliverySetting({ minOrderAmount, baseFee, freeAmount })
+    toast.success('定价已更新')
   } catch (e) {
-    console.warn('保存配送设置失败', e)
+    toast.error('定价保存失败，请检查填写内容')
   } finally {
     saving.value = false
   }

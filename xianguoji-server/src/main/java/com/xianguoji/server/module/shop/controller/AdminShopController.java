@@ -6,6 +6,7 @@ import com.xianguoji.server.common.websocket.WsNotificationService;
 import com.xianguoji.server.common.result.R;
 import com.xianguoji.server.module.shop.entity.AdminNotification;
 import com.xianguoji.server.module.shop.entity.DeliverySetting;
+import com.xianguoji.server.module.shop.service.DeliveryWindows;
 import com.xianguoji.server.module.shop.entity.NotifySetting;
 import com.xianguoji.server.common.cache.PickupGeoService;
 import com.xianguoji.server.module.shop.entity.PickupPoint;
@@ -119,6 +120,7 @@ public class AdminShopController {
     @PutMapping("/delivery-setting")
     @AdminRequired(roles={"owner","admin"})
     public R<Void> updateDeliverySetting(@jakarta.validation.Valid @RequestBody DeliverySetting dto) {
+        DeliveryWindows.validateArea(dto.getServiceArea());
         DeliverySetting ds = deliverySettingMapper.selectOne(new LambdaQueryWrapper<DeliverySetting>().last("LIMIT 1"));
         if (ds == null) {
             deliverySettingMapper.insert(dto);
