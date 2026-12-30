@@ -11,6 +11,7 @@ function Invoke-CheckedCommand {
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $root
 try {
+    & (Join-Path $PSScriptRoot 'prepare-chat-model.ps1')
     Invoke-CheckedCommand docker @('compose','config','-q')
     if ($Rebuild) {
         Invoke-CheckedCommand docker @('compose','build','intent')
@@ -62,9 +63,10 @@ try {
         }
     }
     Invoke-CheckedCommand docker @('compose','up','-d','--no-build','--wait','--wait-timeout','180','mysql')
-    # Existing volumes skip init.sql. Only create missing tables.
-    Get-Content -LiteralPath @('database/migrations/V20261228__buyer.sql','database/migrations/V20261229__closure.sql','database/migrations/V20261230__staff_session.sql') -Raw -Encoding UTF8 |
-        docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot xianguoji'
+    # Existing volumes skip init scripts. Preserve Chinese text in Windows PowerShell pipelines.
+    $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    Get-Content -LiteralPath @('database/migrations/V20261228__buyer.sql','database/migrations/V20261229__closure.sql','database/migrations/V20261230__staff_session.sql','database/migrations/V20261231__chat_tools.sql','database/migrations/V20270101__buyer_policies.sql','database/migrations/V20270102__group_checkout.sql') -Raw -Encoding UTF8 |
+        docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot xianguoji'
     if ($LASTEXITCODE -ne 0) { throw 'Buyer schema migration failed' }
     Invoke-CheckedCommand docker @('compose','up','-d','--no-build','--wait','--wait-timeout','180')
     Invoke-CheckedCommand docker @('compose','ps')

@@ -13,6 +13,25 @@ x-frontend: &frontend
     retries: 5
 
 services:
+  planner:
+    image: ghcr.io/ggml-org/llama.cpp@sha256:f4f011fbe563d864a1cac994d9f12962c58ce6b2cc62eaf75da758a85e2fb6b2
+    command: ["-m", "/weights/model.gguf", "--host", "0.0.0.0", "--port", "8080", "-c", "2048", "-t", "4", "-np", "1", "--no-webui", "--log-disable"]
+    volumes:
+      - type: bind
+        source: ./.temp/agent-models/Qwen3-0.6B-Q8_0.gguf
+        target: /weights/model.gguf
+        read_only: true
+        bind: {create_host_path: false}
+    read_only: true
+    networks: [inference]
+    restart: unless-stopped
+    mem_limit: 1600m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+
   intent:
     image: xianguoji-intent:local
     build:
@@ -55,11 +74,13 @@ services:
     env_file: .env
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      CHAT_PLANNER_ENABLED: "true"
       CHAT_INTENT_URL: http://intent:8000/intent
       CHAT_DAILY_LIMIT: ${CHAT_DAILY_LIMIT:-1000}
       CHAT_MINUTE_LIMIT: ${CHAT_MINUTE_LIMIT:-6}
       # 仅限绑定回环地址的本机演示，商业部署不得启用。
       XIANGUOJI_DEMO_ENABLED: "true"
+      XIANGUOJI_SMS_PROVIDER: mock
       TZ: Asia/Shanghai
       SERVER_PORT: 8080
       CORS_ALLOWED_ORIGINS: http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5174,http://localhost:5174
@@ -102,6 +123,7 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/migrations/V20270101__buyer_policies.sql:/docker-entrypoint-initdb.d/02-buyer-policies.sql:ro
     restart: unless-stopped
     command: --lower-case-table-names=1 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     healthcheck:
