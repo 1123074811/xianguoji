@@ -15,6 +15,7 @@ import com.xianguoji.server.common.util.OrderNoUtil;
 import com.xianguoji.server.common.util.PickupCodeUtil;
 import com.xianguoji.server.common.util.StockRedisHelper;
 import com.xianguoji.server.module.cart.entity.CartItem;
+import com.xianguoji.server.module.cart.service.CartLine;
 import com.xianguoji.server.module.cart.mapper.CartItemMapper;
 import com.xianguoji.server.module.catalog.entity.Product;
 import com.xianguoji.server.module.catalog.entity.ProductSku;
@@ -34,7 +35,7 @@ import com.xianguoji.server.module.order.vo.OrderPreviewVO;
 import com.xianguoji.server.module.order.vo.OrderVO;
 import com.xianguoji.server.module.order.vo.RefundVO;
 import com.xianguoji.server.module.promo.entity.Coupon;
-import com.xianguoji.server.module.promo.entity.PromotionRule;
+import com.xianguoji.server.module.promo.service.PromotionQuote;
 import com.xianguoji.server.module.promo.entity.UserCoupon;
 import com.xianguoji.server.module.promo.mapper.CouponMapper;
 import com.xianguoji.server.module.promo.mapper.PromotionRuleMapper;
@@ -106,13 +107,11 @@ public class OrderServiceImpl implements OrderService {
 
         BigDecimal goodsAmount = BigDecimal.ZERO;
         List<OrderPreviewVO.OrderItemPreview> itemPreviews = new ArrayList<>();
-        for (CartItem ci : cartItems) {
-            ProductSku sku = skuMapper.selectById(ci.getSkuId());
-            Product product = productMapper.selectById(ci.getProductId());
-            if (sku == null || product == null || product.getStatus() != 1
-                    || !Integer.valueOf(1).equals(sku.getStatus()) || !product.getId().equals(sku.getProductId())) {
-                throw new BizException(ResultCode.PRODUCT_OFF_SHELF);
-            }
+        for (var line : CartLine.load(cartItems, skuMapper, productMapper)) {
+            CartItem ci = line.item();
+            line.requireAvailable(ci.getQuantity());
+            ProductSku sku = line.sku();
+            Product product = line.product();
             BigDecimal subtotal = sku.getPrice().multiply(BigDecimal.valueOf(ci.getQuantity()));
             goodsAmount = goodsAmount.add(subtotal);
             itemPreviews.add(OrderPreviewVO.OrderItemPreview.builder()
@@ -128,27 +127,13 @@ public class OrderServiceImpl implements OrderService {
                     .build());
         }
 
-        BigDecimal discountAmount = promoService.calculateDiscount(goodsAmount).min(goodsAmount);
+        var promotion = PromotionQuote.load(promotionRuleMapper, goodsAmount);
+        BigDecimal discountAmount = promotion.discount();
         BigDecimal couponAmount = couponAmount(uid, dto.getUserCouponId(), goodsAmount, discountAmount,
                 cartItems.stream().map(CartItem::getProductId).toList());
-        BigDecimal deliveryFee = BigDecimal.ZERO;
-        if (dto.getDeliveryType() == 1) {
-            deliveryFee = DeliveryWindows.fee(goodsAmount, deliverySettingMapper.selectById(1));
-        }
-
-        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
-        if (payAmount.compareTo(BigDecimal.ZERO) < 0) payAmount = BigDecimal.ZERO;
-
-        // 满减提示
-        String promotionTip = "";
-        List<PromotionRule> rules = promotionRuleMapper.selectList(
-                new LambdaQueryWrapper<PromotionRule>().eq(PromotionRule::getStatus, 1).orderByDesc(PromotionRule::getMinAmount));
-        for (PromotionRule rule : rules) {
-            if (goodsAmount.compareTo(rule.getMinAmount()) < 0) {
-                promotionTip = "再购" + rule.getMinAmount().subtract(goodsAmount) + "元可享" + rule.getName();
-                break;
-            }
-        }
+        var setting = dto.getDeliveryType() == 1 ? deliverySettingMapper.selectById(1) : null;
+        BigDecimal deliveryFee = DeliveryWindows.fee(goodsAmount, setting);
+        BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee).max(BigDecimal.ZERO);
 
         OrderPreviewVO.AddressVO addressVO = null;
         OrderPreviewVO.PickupPointVO pickupVO = null;
@@ -187,7 +172,8 @@ public class OrderServiceImpl implements OrderService {
                 .couponAmount(couponAmount)
                 .deliveryFee(deliveryFee)
                 .payAmount(payAmount)
-                .promotionTip(promotionTip)
+                .promotionTip(promotion.next())
+                .minOrderAmount(DeliveryWindows.minimum(setting))
                 .address(addressVO)
                 .pickupPoint(pickupVO)
                 .build();
@@ -220,13 +206,11 @@ public class OrderServiceImpl implements OrderService {
         // 1. 锁库存 + 计算商品总价
         BigDecimal goodsAmount = BigDecimal.ZERO;
         List<OrderItem> orderItems = new ArrayList<>();
-        for (CartItem ci : cartItems) {
-            ProductSku sku = skuMapper.selectById(ci.getSkuId());
-            Product product = productMapper.selectById(ci.getProductId());
-            if (sku == null || product == null || product.getStatus() != 1
-                    || !Integer.valueOf(1).equals(sku.getStatus()) || !product.getId().equals(sku.getProductId())) {
-                throw new BizException(ResultCode.PRODUCT_OFF_SHELF, product != null ? product.getName() + "已下架" : "商品不存在");
-            }
+        for (var line : CartLine.load(cartItems, skuMapper, productMapper)) {
+            CartItem ci = line.item();
+            line.requireAvailable(ci.getQuantity());
+            ProductSku sku = line.sku();
+            Product product = line.product();
             if (!stockRedisHelper.reserve(ci.getSkuId(), ci.getQuantity())) {
                 throw new BizException(ResultCode.STOCK_NOT_ENOUGH, product.getName() + " 库存不足");
             }
@@ -262,8 +246,7 @@ public class OrderServiceImpl implements OrderService {
                 cartItems.stream().map(CartItem::getProductId).toList());
         BigDecimal deliveryFee = BigDecimal.ZERO;
         if (dto.getDeliveryType() == 1) {
-            if(setting!=null && setting.getMinOrderAmount()!=null && goodsAmount.compareTo(setting.getMinOrderAmount())<0)
-                throw new BizException(ResultCode.BIZ_ERROR,"未达到起送金额 "+setting.getMinOrderAmount());
+            DeliveryWindows.requireMinimum(goodsAmount, setting);
             deliveryFee = DeliveryWindows.fee(goodsAmount, setting);
         }
         BigDecimal payAmount = goodsAmount.subtract(discountAmount).subtract(couponAmount).add(deliveryFee);
@@ -392,7 +375,7 @@ public class OrderServiceImpl implements OrderService {
         wrapper.orderByDesc(Order::getCreatedAt);
 
         Page<Order> page = orderMapper.selectPage(new Page<>(qry.getPage(), qry.getSize()), wrapper);
-        List<OrderVO> voList = page.getRecords().stream().map(this::toOrderVO).toList();
+        List<OrderVO> voList = orderList(page.getRecords());
         return new PageVO<>(page.getTotal(), voList, qry.getPage(), qry.getSize());
     }
 
@@ -576,7 +559,8 @@ public class OrderServiceImpl implements OrderService {
         if (qry.getStatus() != null) wrapper.eq(Order::getStatus, qry.getStatus());
         if (qry.getKeyword() != null && !qry.getKeyword().isBlank()) {
             wrapper.and(w -> w.like(Order::getOrderNo, qry.getKeyword())
-                    .or().like(Order::getConsignee, qry.getKeyword()));
+                    .or().like(Order::getConsignee, qry.getKeyword())
+                    .or().like(Order::getConsigneePhone, qry.getKeyword().trim()));
         }
         if (qry.getStartDate() != null) {
             wrapper.ge(Order::getCreatedAt, qry.getStartDate() + " 00:00:00");
@@ -587,7 +571,7 @@ public class OrderServiceImpl implements OrderService {
         wrapper.orderByDesc(Order::getCreatedAt);
 
         Page<Order> page = orderMapper.selectPage(new Page<>(qry.getPage(), qry.getSize()), wrapper);
-        List<OrderVO> voList = page.getRecords().stream().map(this::toOrderVO).toList();
+        List<OrderVO> voList = orderList(page.getRecords());
         return new PageVO<>(page.getTotal(), voList, qry.getPage(), qry.getSize());
     }
 
@@ -1020,9 +1004,22 @@ public class OrderServiceImpl implements OrderService {
         }
     }
 
+    private List<OrderVO> orderList(List<Order> orders) {
+        if (orders.isEmpty()) return List.of();
+        var items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                .in(OrderItem::getOrderId, orders.stream().map(Order::getId).toList())
+                .orderByAsc(OrderItem::getId))
+                .stream().collect(java.util.stream.Collectors.groupingBy(OrderItem::getOrderId));
+        return orders.stream().map(o -> toOrderVO(o, items.getOrDefault(o.getId(), List.of()))).toList();
+    }
+
     private OrderVO toOrderVO(Order order) {
         List<OrderItem> items = orderItemMapper.selectList(
                 new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, order.getId()));
+        return toOrderVO(order, items);
+    }
+
+    private OrderVO toOrderVO(Order order, List<OrderItem> items) {
         List<OrderVO.OrderItemVO> itemVOs = items.stream().map(oi -> OrderVO.OrderItemVO.builder()
                 .id(oi.getId())
                 .productId(oi.getProductId())

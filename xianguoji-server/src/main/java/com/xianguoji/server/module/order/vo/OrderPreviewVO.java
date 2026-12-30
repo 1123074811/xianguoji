@@ -19,6 +19,7 @@ public class OrderPreviewVO {
     private BigDecimal discountAmount;
     private BigDecimal couponAmount;
     private BigDecimal deliveryFee;
+    private BigDecimal minOrderAmount;
     private BigDecimal payAmount;
     private String promotionTip;
     private AddressVO address;

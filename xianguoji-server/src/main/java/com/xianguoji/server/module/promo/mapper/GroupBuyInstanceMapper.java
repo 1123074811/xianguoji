@@ -5,6 +5,9 @@ import com.xianguoji.server.module.promo.entity.GroupBuyInstance;
 import org.apache.ibatis.annotations.Mapper;
 
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Update;
+import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface GroupBuyInstanceMapper extends BaseMapper<GroupBuyInstance> {
@@ -20,6 +23,27 @@ public interface GroupBuyInstanceMapper extends BaseMapper<GroupBuyInstance> {
     default int readyCount(Long id) {
         return lockPaidOrders(id).size();
     }
+
+    record Checkout(String requestHash, Long instanceId) {}
+
+    @Insert("""
+        INSERT INTO group_checkout(user_id,request_key,request_hash) VALUES(#{uid},#{key},#{hash})
+        ON DUPLICATE KEY UPDATE user_id=user_id
+        """)
+    void claim(@Param("uid") long uid, @Param("key") String key, @Param("hash") String hash);
+
+    @Select("SELECT request_hash,instance_id FROM group_checkout WHERE user_id=#{uid} AND request_key=#{key} FOR UPDATE")
+    Checkout checkout(@Param("uid") long uid, @Param("key") String key);
+
+    @Update("UPDATE group_checkout SET instance_id=#{id} WHERE user_id=#{uid} AND request_key=#{key} AND instance_id IS NULL")
+    int complete(@Param("uid") long uid, @Param("key") String key, @Param("id") long id);
+
+    @Select("""
+        SELECT COUNT(*) FROM group_buy_instance g JOIN `order` o ON o.group_buy_instance_id=g.id
+        WHERE g.leader_id=#{uid} AND g.activity_id=#{activity} AND g.status=1 AND g.expire_at>NOW()
+          AND o.user_id=#{uid} AND o.status=0 AND o.pay_status=0
+        """)
+    int unpaidLaunch(@Param("uid") long uid, @Param("activity") long activity);
 
     record Summary(long activities, long active, long instances, long ongoing, long success,
                    long failed, long joined, java.math.BigDecimal revenue) {}

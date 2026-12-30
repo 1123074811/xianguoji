@@ -40,10 +40,10 @@ export const promoApi = {
   groupBuyInstanceDetail: (instanceId: number) =>
     request<GroupBuyInstanceVO>({ url: `/api/pub/group-buy/instance/${instanceId}`, anonymous: true }),
 
-  groupQuote:(id:number,deliveryType:number)=>request<{activity:GroupBuyActivityVO;deliveryFee:string;payAmount:string}>({
+  groupQuote:(id:number,deliveryType:number)=>request<{activity:GroupBuyActivityVO;minOrderAmount:number|string;deliveryFee:string;payAmount:string}>({
     url:'/api/pub/group-buy/quote/'+id,params:{deliveryType},anonymous:true
   }),
-  launchGroupBuy: (data: { activityId: number } & GroupBuyOrderDto) =>
+  launchGroupBuy: (data: { activityId: number; requestKey: string } & GroupBuyOrderDto) =>
     request<{ instanceId: number; shareCode: string; orderNo:string }>({ url: '/api/u/group-buy/launch', method: 'POST', data }),
 
   joinGroupBuy: (instanceId: number, data: GroupBuyOrderDto) =>

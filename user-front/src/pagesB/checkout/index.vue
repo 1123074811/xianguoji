@@ -72,6 +72,7 @@
       <view v-if="previewFailed" class="card retry-quote" @tap="retryPreview">结算信息加载失败，点击重试</view>
       <view v-else-if="!preview" class="card retry-quote">正在核算订单…</view>
       <view v-else class="goods-section card">
+        <view v-if="belowMinimum" class="minimum-tip">商品满 ¥{{ money(preview.minOrderAmount) }} 起送，请继续选购或改为自提</view>
         <view class="shop-header">
           <svg-icon name="eco" :size="32" color="#2E7D32" />
           <text class="shop-name">{{appStore.shopInfo?.name || '鲜果记'}}</text>
@@ -266,11 +267,15 @@ const money = (amount?: string | number) => Number(amount ?? 0).toFixed(2);
 const previewFailed = ref(false);
 const quoting = ref(false);
 let quoteVersion = 0;
-const canSubmit = computed(() => shopOpen.value && !!preview.value?.items?.length &&
+const launchKey = 'launch-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+const belowMinimum = computed(() => deliveryType.value === 1 &&
+  Number(preview.value?.goodsAmount) < Number(preview.value?.minOrderAmount || 0));
+const canSubmit = computed(() => shopOpen.value && !belowMinimum.value && !!preview.value?.items?.length &&
   !previewFailed.value && !quoting.value && !submitLoading.value);
 const submitLabel = computed(() => {
   if (submitLoading.value) return '提交中…';
   if (quoting.value) return '核算中…';
+  if (belowMinimum.value) return '未达起送价';
   if (previewFailed.value || !appStore.shopInfo) return '等待重试';
   return shopOpen.value ? '提交订单' : '店铺休息中';
 });
@@ -336,6 +341,7 @@ async function loadPreview() {
           subtotal: ga.groupPrice,
         }],
         goodsAmount: ga.groupPrice,
+        minOrderAmount: quote.minOrderAmount,
         deliveryFee: quote.deliveryFee,
         couponAmount: '0.00',
         discountAmount: '0.00',
@@ -504,7 +510,7 @@ async function submitOrder() {
       };
       const joined=groupBuyInstance.value;
       const result=joined?await promoApi.joinGroupBuy(joined.id,orderDto)
-        :await promoApi.launchGroupBuy({activityId:groupBuyActivity.value!.id,...orderDto});
+        :await promoApi.launchGroupBuy({requestKey:launchKey,activityId:groupBuyActivity.value!.id,...orderDto});
       const instanceId=joined?.id || ('instanceId' in result ? result.instanceId : 0);
       uni.hideLoading();
       if(currentPayMethod.value==='mock'){
@@ -709,6 +715,14 @@ async function submitOrder() {
   }
 }
 
+.minimum-tip {
+  padding: $space-3 $space-4;
+  color: #914019;
+  background: #fff4e6;
+  font-size: 26rpx;
+  line-height: 1.5;
+  border-radius: $space-3 $space-3 0 0;
+}
 .goods-section {
   padding: 0;
 

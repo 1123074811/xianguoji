@@ -3,6 +3,7 @@ import type { GroupBuyInstanceVO } from './promo';
 export interface OrderPreviewVO {
   items: OrderPreviewItemVO[];
   goodsAmount: string;
+  minOrderAmount?: string | number;
   discountAmount: string;
   couponAmount: string;
   deliveryFee: string;

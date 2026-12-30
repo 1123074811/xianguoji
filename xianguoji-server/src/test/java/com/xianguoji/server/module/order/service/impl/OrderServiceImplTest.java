@@ -167,6 +167,7 @@ class OrderServiceImplTest {
 
     @Test void previewAndSubmitApplyRateToRemainingAmount() {
         jdbc.update("UPDATE coupon SET type=2,amount=0.85,scope=2,scope_product_ids='[1]'");
+        jdbc.update("INSERT INTO promotion_rule(id,name,min_amount,discount,status) VALUES(1,'满20减3',20,3,1)");
         when(promo.calculateDiscount(any())).thenReturn(new BigDecimal("3.00"));
         OrderPreviewDto preview = new OrderPreviewDto();
         preview.setDeliveryType(2);
@@ -191,6 +192,16 @@ class OrderServiceImplTest {
         assertThrows(BizException.class, () -> orders.submit(1L, submit));
         assertEquals(10, redisStock.get());
         assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
+    }
+
+    @Test void checkoutRejectsStockLostAfterAddingToBag() {
+        jdbc.update("UPDATE product_sku SET stock=1");
+        var error = assertThrows(BizException.class, () -> orders.preview(1L, submitDto()));
+        assertEquals(6001, error.getResultCode().getCode());
+        assertThrows(BizException.class, () -> orders.submit(1L, submitDto()));
+        assertEquals(10, redisStock.get());
+        assertEquals(0, number("SELECT COUNT(*) FROM `order`"));
+        assertEquals(0, number("SELECT status FROM user_coupon WHERE id=1"));
     }
 
     @Test void inactivePickupPointOrSkuPreventsSubmit() {

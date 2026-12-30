@@ -109,7 +109,19 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long launch(Long uid, GroupBuyLaunchDto dto) {
+        String key = dto.getRequestKey();
+        if (key != null) {
+            String hash = fingerprint(dto);
+            instanceMapper.claim(uid, key, hash);
+            var saved = instanceMapper.checkout(uid, key);
+            if (!hash.equals(saved.requestHash()))
+                throw new BizException(ResultCode.CONFLICT, "结算信息已变化，请重新开团");
+            if (saved.instanceId() != null) return saved.instanceId();
+        }
         GroupBuyActivity activity = active(dto.getActivityId());
+        // 兼容尚未携带结算编号的客户端。同一活动的开团操作由 active 的行锁串行化。
+        if (key == null && instanceMapper.unpaidLaunch(uid, activity.getId()) > 0)
+            throw new BizException(ResultCode.CONFLICT, "该活动已有待付款的拼团，请在订单中查看");
         reserve(activity);
 
         GroupBuyInstance instance = new GroupBuyInstance();
@@ -137,6 +149,8 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         activity.setTotalJoinCount(activity.getTotalJoinCount() + 1);
         activityMapper.updateById(activity);
 
+        if (key != null && instanceMapper.complete(uid, key, instance.getId()) != 1)
+            throw new BizException(ResultCode.CONFLICT, "开团请求已处理");
         notifyGroup("LAUNCH", instance, 1);
         return instance.getId();
     }
@@ -439,16 +453,21 @@ public class GroupBuyServiceImpl implements GroupBuyService {
                 .build();
     }
 
-    private String createGroupBuyOrder(Long uid, GroupBuyActivity activity, Long instanceId,
-                                        GroupBuyLaunchDto dto) {
-        return persistGroupBuyOrder(uid, activity, instanceId, dto.getDeliveryType(), dto.getDeliveryTime(),
-                dto.getAddressId(), dto.getPickupPointId(), dto.getPayMethod(), dto.getUserRemark(), dto.getExpectedAmount(), "拼团下单");
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static String fingerprint(GroupBuyLaunchDto dto) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(JSON.writeValueAsBytes(dto)));
+        } catch (java.security.NoSuchAlgorithmException | com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private String createGroupBuyOrder(Long uid, GroupBuyActivity activity, Long instanceId,
                                         GroupBuyJoinDto dto) {
         return persistGroupBuyOrder(uid, activity, instanceId, dto.getDeliveryType(), dto.getDeliveryTime(),
-                dto.getAddressId(), dto.getPickupPointId(), dto.getPayMethod(), dto.getUserRemark(), dto.getExpectedAmount(), "参团下单");
+                dto.getAddressId(), dto.getPickupPointId(), dto.getPayMethod(), dto.getUserRemark(), dto.getExpectedAmount(), dto instanceof GroupBuyLaunchDto ? "拼团下单" : "参团下单");
     }
 
     private String persistGroupBuyOrder(Long uid, GroupBuyActivity activity, Long instanceId,
@@ -459,7 +478,9 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         ProductSku sku = resolveActivitySku(activity);
 
         String orderNo = OrderNoUtil.gen();
-        BigDecimal fee = fee(activity,deliveryType==null?1:deliveryType);
+        var setting = deliverySetting(deliveryType);
+        DeliveryWindows.requireMinimum(activity.getGroupPrice(), setting);
+        BigDecimal fee = DeliveryWindows.fee(activity.getGroupPrice(), setting);
         BigDecimal payAmount = activity.getGroupPrice().add(fee);
         if (expected!=null && expected.compareTo(payAmount)!=0)
             throw new BizException(ResultCode.CONFLICT,"拼团价格或配送费已变化，请重新确认");
@@ -490,7 +511,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
             if (addr == null || !uid.equals(addr.getUserId())) {
                 throw new BizException(ResultCode.NOT_FOUND, "收货地址不存在");
             }
-            order.setDeliveryTime(DeliveryWindows.validate(deliverySettingMapper.selectById(1), addr, deliveryTime));
+            order.setDeliveryTime(DeliveryWindows.validate(setting, addr, deliveryTime));
             order.setAddressId(addr.getId());
             order.setConsignee(addr.getConsignee());
             order.setConsigneePhone(addr.getPhone());
@@ -558,19 +579,20 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         inventory.record(sku.getId(),-1,"group");
     }
 
-    private BigDecimal fee(GroupBuyActivity a,int type) {
-        if (type==2) return BigDecimal.ZERO;
-        if (type!=1) throw new BizException(ResultCode.PARAM_ERROR);
-        return DeliveryWindows.fee(a.getGroupPrice(),deliverySettingMapper.selectById(1));
+    private com.xianguoji.server.module.shop.entity.DeliverySetting deliverySetting(Integer type) {
+        if (Integer.valueOf(2).equals(type)) return null;
+        if (!Integer.valueOf(1).equals(type)) throw new BizException(ResultCode.PARAM_ERROR);
+        return deliverySettingMapper.selectById(1);
     }
 
     @Override
     public Map<String,Object> quote(Long id,int type) {
         var a=activityMapper.selectOne(currentActivities().eq(GroupBuyActivity::getId,id));
         if (a==null) throw new BizException(ResultCode.GROUP_BUY_ENDED);
-        var charge=fee(a,type);
+        var setting=deliverySetting(type);
+        var charge=DeliveryWindows.fee(a.getGroupPrice(),setting);
         return Map.of("activity",activityMapper.details(List.of(id)).get(0),
-                "deliveryFee",charge,"payAmount",a.getGroupPrice().add(charge));
+                "minOrderAmount",DeliveryWindows.minimum(setting),"deliveryFee",charge,"payAmount",a.getGroupPrice().add(charge));
     }
 
     @Override public String orderNumber(Long id,Long uid) { return instanceMapper.orderNumber(id,uid); }
