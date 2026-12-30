@@ -33,3 +33,11 @@ view, text, scroll-view, swiper, button, input, textarea, label, navigator, imag
 * { scrollbar-width: none !important; }
 *::-webkit-scrollbar { display: none !important; width: 0; height: 0; }
 /* #endif */
+
+/* #ifdef H5 */
+/* Replace the remote uni-app page shadow and its preload with a local gradient. */
+html body::after { animation: none !important; }
+.uni-page-head-shadow-grey::after {
+  background-image: linear-gradient(to bottom, rgba(0, 0, 0, .06), transparent) !important;
+}
+/* #endif */

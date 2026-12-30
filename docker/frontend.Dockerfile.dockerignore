@@ -2,3 +2,4 @@
 !docker/nginx.conf
 !merchant-front/dist/docker/**
 !user-front/dist/docker/**
+!docker/seed/product/*.jpg

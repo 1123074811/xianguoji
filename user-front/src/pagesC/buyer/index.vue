@@ -36,7 +36,7 @@
    <view class="box">
     <template v-if="tab==='points'"><view v-for="(x,j) in info.spent" :key="j" class="line">{{x.name}}<text>−{{x.cost}}</text></view></template>
     <view v-for="x in info.earned" :key="x.orderNo" class="line" @tap="order(x.orderNo)">订单 {{x.orderNo}}<text class="green">+{{x.earned}}</text></view>
-    <view v-if="!info.earned.length" class="sub">完成订单后在这里查看成长记录</view>
+    <view v-if="!info.earned.length && (tab!=='points'||!info.spent.length)" class="sub">{{ tab==='points' ? '暂无积分收支记录' : '完成订单后在这里查看成长记录' }}</view>
    </view>
   </template>
   <template v-else-if="tab==='alerts'">

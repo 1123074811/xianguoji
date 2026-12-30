@@ -114,8 +114,7 @@
     </view>
     <!-- #endif -->
 
-    <!-- Decorative Background Image -->
-    <image class="bg-decoration" src="/static/images/login-bg-fruit.png" mode="aspectFill" />
+    <view class="bg-decoration" aria-hidden="true"></view>
   </view>
 </template>
 
@@ -590,10 +589,10 @@ async function handleWechatConfirm() {
   position: fixed;
   bottom: 0;
   right: 0;
-  z-index: -1;
-  width: 512rpx;
-  height: 512rpx;
-  opacity: 0.1;
+  width: 360rpx;
+  height: 360rpx;
+  border-radius: 100% 0 0 0;
+  background: radial-gradient(at bottom right, #f1bb6130, transparent 68%);
   pointer-events: none;
 }
 

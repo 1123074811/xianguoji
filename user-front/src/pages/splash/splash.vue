@@ -2,9 +2,9 @@
   <view class="splash-container">
     <!-- Background Artistic Elements -->
     <view class="bg-elements">
-      <image class="leaf-top-right" src="/static/images/splash-leaf.png" mode="aspectFit" />
+      <view class="leaf-top-right"></view>
       <view class="organic-shape blur-bg"></view>
-      <image class="fruit-bottom-left" src="/static/images/splash-fruit.png" mode="aspectFit" />
+      <image class="fruit-bottom-left" src="/static/images/logo.png" mode="aspectFit" />
       <view class="accent-dot top-left"></view>
       <view class="accent-dot bottom-right"></view>
     </view>
@@ -106,7 +106,8 @@ onMounted(() => {
     width: 320rpx;
     height: 320rpx;
     opacity: 0.1;
-    transform: rotate(45deg);
+    border-radius: 100% 0;
+    background: linear-gradient(135deg, #77c15c, #198352);
   }
 
   .organic-shape {
@@ -123,10 +124,10 @@ onMounted(() => {
   .fruit-bottom-left {
     position: absolute;
     bottom: 48rpx;
-    left: 16rpx;
+    left: -60rpx;
     width: 200rpx;
     height: 200rpx;
-    opacity: 0.2;
+    opacity: 0.12;
     transform: rotate(-12deg);
   }
 

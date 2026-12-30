@@ -40,9 +40,10 @@ const cart = useCartStore();
 const user = useUserStore();
 const inBag = computed(() => user.isLogin ? cart.items.reduce((n, row) =>
   row.productId === props.goods.id ? n + row.quantity : n, 0) : 0);
-const imageLoadFailed = ref(false);
-const fallbackImage = '/static/images/goods/apple.png';
-const imageSrc = computed(() => imageLoadFailed.value ? fallbackImage : resolveImageUrl(props.goods.mainImage || props.goods.image) || fallbackImage);
+const failedUrl = ref('');
+const fallbackImage = '/static/images/logo.png';
+const photo = computed(() => resolveImageUrl(props.goods.mainImage || props.goods.image));
+const imageSrc = computed(() => photo.value && photo.value !== failedUrl.value ? photo.value : fallbackImage);
 const price = computed(() => props.goods.isGroupBuy ? props.goods.groupBuyPrice : (props.goods.minPrice ?? props.goods.price ?? '0.00'));
 const stock = computed(() => props.goods.totalStock ?? props.goods.stock ?? 0);
 
@@ -53,7 +54,7 @@ function handleTap() {
 }
 
 function handleImageError() {
-  imageLoadFailed.value = true;
+  failedUrl.value = photo.value;
 }
 </script>
 
