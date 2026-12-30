@@ -61,6 +61,14 @@ public class CartController {
         return R.ok();
     }
 
+    @Operation(summary = "移除选中商品")
+    @PostMapping("/remove")
+    @LoginRequired
+    public R<Void> remove(@Valid @RequestBody CartSelectedDto dto) {
+        cartService.deleteItems(LoginContext.uid(), dto.getIds());
+        return R.ok();
+    }
+
     @Operation(summary = "清空")
     @DeleteMapping("/clear")
     @LoginRequired

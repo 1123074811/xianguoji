@@ -21,6 +21,7 @@ vi.mock('@/api/modules/cart', () => ({
     updateQuantity: vi.fn(),
     updateSelected: vi.fn(),
     delete: vi.fn(),
+    removeMany: vi.fn(),
     clear: vi.fn(),
   },
 }))
@@ -71,6 +72,18 @@ describe('useCartStore - TC-FE-U-CART-001', () => {
 
     expect(store.selectedItems.length).toBe(1)
     expect(store.selectedItems[0].id).toBe(1)
+  })
+
+  it('批量移除分组提交，只刷新一次，合计扣除满减', async () => {
+    const store = useCartStore()
+    vi.mocked(cartApi.list).mockResolvedValueOnce({ items: [], totalAmount: '20.10', discountAmount: '5.80', promotionTip: '' })
+    const ids = Array.from({ length: 201 }, (_, i) => i + 1)
+    await store.removeMany(ids)
+    expect(cartApi.removeMany).toHaveBeenCalledTimes(2)
+    expect(cartApi.removeMany).toHaveBeenNthCalledWith(1, ids.slice(0, 200))
+    expect(cartApi.removeMany).toHaveBeenNthCalledWith(2, [201])
+    expect(cartApi.list).toHaveBeenCalledTimes(1)
+    expect(store.totalPrice).toBe('14.30')
   })
 
   it('角标请求被拒绝时清除旧数量且不抛出未处理的异常', async () => {

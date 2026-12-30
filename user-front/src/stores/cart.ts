@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { cartApi } from '@/api/modules/cart';
-import type { CartItemVO, CartListVO } from '@/api/types/cart';
+import type { CartItemVO } from '@/api/types/cart';
 
 export const useCartStore = defineStore('cart', () => {
   const items = ref<CartItemVO[]>([]);
@@ -11,7 +11,10 @@ export const useCartStore = defineStore('cart', () => {
   const count = ref(0);
 
   const totalCount = computed(() => count.value);
-  const totalPrice = computed(() => totalAmount.value);
+  const totalPrice = computed(() => {
+    const cents = Math.round(Number(totalAmount.value) * 100) - Math.round(Number(discountAmount.value || 0) * 100);
+    return (Math.max(0, cents) / 100).toFixed(2);
+  });
   const selectedItems = computed(() => items.value.filter(i => i.selected === 1));
 
   async function refreshList() {
@@ -53,6 +56,16 @@ export const useCartStore = defineStore('cart', () => {
     await refreshList();
   }
 
+  async function removeMany(ids: number[]) {
+    try {
+      for (let i = 0; i < ids.length; i += 200) {
+        await cartApi.removeMany(ids.slice(i, i + 200));
+      }
+    } finally {
+      await refreshList();
+    }
+  }
+
   async function clear() {
     await cartApi.clear();
     await refreshList();
@@ -61,6 +74,6 @@ export const useCartStore = defineStore('cart', () => {
   return {
     items, totalAmount, discountAmount, promotionTip, count,
     totalCount, totalPrice, selectedItems,
-    refreshList, refreshCount, addToCart, updateQty, setSelected, remove, clear,
+    refreshList, refreshCount, addToCart, updateQty, setSelected, remove, removeMany, clear,
   };
 });

@@ -43,15 +43,16 @@
             </view>
             <view class="bottom">
               <text class="price">¥{{ item.price }}</text>
-              <view class="counter">
+              <view v-if="item.productStatus === 1 && item.stock > 0" class="counter">
                 <view class="btn" @tap="handleDecrease(item)">
                   <svg-icon name="remove" :size="32" color="#757575" />
                 </view>
                 <text class="num">{{ item.quantity }}</text>
-                <view class="btn primary" @tap="handleIncrease(item)">
+                <view class="btn primary" :class="{ limited: item.quantity >= Math.min(item.stock, 9999) }" @tap="handleIncrease(item)">
                   <svg-icon name="add" :size="32" color="#2E7D32" />
                 </view>
               </view>
+              <text v-else class="specs">×{{ item.quantity }}</text>
             </view>
           </view>
         </view>
@@ -59,8 +60,8 @@
 
       <!-- Empty State -->
       <view v-else class="empty-state">
-        <image src="/static/images/empty-cart.png" mode="aspectFit" class="empty-img" />
-        <text class="empty-title">购物车空空如也</text>
+        <view class="empty-img"><svg-icon name="line-bag" :size="78" color="#227353" /></view>
+        <text class="empty-title">购物袋里还没有商品</text>
         <text class="empty-desc">去挑选一些从果园直采的新鲜美味吧</text>
         <button class="go-btn" @tap="goToHome">去逛逛</button>
       </view>
@@ -82,6 +83,7 @@
         <button
           class="submit-btn"
           :class="{ delete: isManaging, disabled: submitDisabled }"
+          :disabled="submitDisabled"
           @tap="handleSubmit"
         >
           {{ submitLabel }}
@@ -133,9 +135,11 @@ const isAllSelected = computed(() => {
 });
 
 const selectedCount = computed(() => cartStore.selectedItems.length);
-const submitDisabled = computed(() => selectedCount.value === 0);
+const blockedItem = computed(() => isManaging.value ? undefined : cartStore.selectedItems.find(warning));
+const submitDisabled = computed(() => selectedCount.value === 0 || !!blockedItem.value);
 const submitLabel = computed(() => {
   if (isManaging.value) return selectedCount.value > 0 ? `删除(${selectedCount.value})` : '删除';
+  if (blockedItem.value) return '暂不可结算';
   return selectedCount.value > 0 ? `去结算(${selectedCount.value})` : '去结算';
 });
 
@@ -168,18 +172,17 @@ function goToMessage() {
 
 async function handleDecrease(item: any) {
   if (item.quantity <= 1) return;
-  await cartStore.updateQty(item.id, item.quantity - 1);
+  await cartStore.updateQty(item.id, Math.min(item.quantity - 1, item.stock));
 }
 
 async function handleIncrease(item: any) {
+  if (item.quantity >= Math.min(item.stock, 9999)) return;
   await cartStore.updateQty(item.id, item.quantity + 1);
 }
 
 async function handleSubmit() {
   if (isManaging.value) {
     const selected = cartStore.selectedItems;
-    const problem=selected.find(warning);
-    if(problem)return uni.showToast({title:warning(problem),icon:'none'});
     if (selected.length === 0) {
       uni.showToast({ title: '请选择要删除的商品', icon: 'none' });
       return;
@@ -189,17 +192,19 @@ async function handleSubmit() {
       content: `确定要删除选中的 ${selected.length} 件商品？`,
       success: async (res) => {
         if (res.confirm) {
-          for (const item of selected) {
-            await cartStore.remove(item.id);
+          try {
+            await cartStore.removeMany(selected.map(item => item.id));
+            isManaging.value = false;
+            uni.showToast({ title: '已删除', icon: 'success' });
+          } catch {
+            uni.showToast({ title: '请刷新后确认购物袋', icon: 'none' });
           }
-          uni.showToast({ title: '已删除', icon: 'success' });
         }
       }
     });
   } else {
     const selected = cartStore.selectedItems;
-    const problem=selected.find(warning);
-    if(problem)return uni.showToast({title:warning(problem),icon:'none'});
+    if (blockedItem.value) return;
     if (selected.length === 0) {
       uni.showToast({ title: '请选择要结算的商品', icon: 'none' });
       return;
@@ -221,6 +226,7 @@ async function handleSubmit() {
 .header-nav-sticky {
   background-color: #ffffff;
   padding: $space-2 $space-4;
+  padding-top: calc(var(--status-bar-height, 0px) + #{$space-2});
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -361,7 +367,12 @@ async function handleSubmit() {
 
   .item-info {
     flex: 1;
-    height: 160rpx;
+    min-width: 0;
+    min-height: 160rpx;
+    gap: 12rpx;
+
+    .top { display: flex; flex-direction: column; gap: 4rpx; }
+    .limited { opacity: 0.4; }
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -433,8 +444,13 @@ async function handleSubmit() {
   padding-top: 100rpx;
 
   .empty-img {
-    width: 384rpx;
-    height: 384rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #e2f1e6;
+    border-radius: 50%;
+    width: 156rpx;
+    height: 156rpx;
     margin-bottom: $space-4;
   }
 
@@ -538,6 +554,8 @@ async function handleSubmit() {
 
     .submit-btn {
       width: 240rpx;
+      padding-inline: 8rpx;
+      white-space: nowrap;
       height: 80rpx;
       background-color: $color-primary;
       color: #ffffff;
@@ -553,8 +571,8 @@ async function handleSubmit() {
       }
 
       &.disabled {
-        background-color: #BDBDBD;
-        opacity: 0.7;
+        background-color: #e7ede9;
+        color: #53635a;
       }
 
       &::after { border: none; }

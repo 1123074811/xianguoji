@@ -73,26 +73,15 @@ class CartServiceImplTest {
         sku.setProductId(testProductId);
         sku.setStock(5);
         sku.setStatus(1);
-        sku.setProductId(testProductId);
         Product product = new Product();
         product.setStatus(1);
         when(productMapper.selectById(testProductId)).thenReturn(product);
 
-        CartItem existingItem = new CartItem();
-        existingItem.setId(1L);
-        existingItem.setUserId(testUserId);
-        existingItem.setSkuId(testSkuId);
-        existingItem.setQuantity(2);
-
         when(skuMapper.selectById(testSkuId)).thenReturn(sku);
-        when(cartItemMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(existingItem);
-
-        // Act
+        when(cartItemMapper.lockedQuantity(testUserId, testSkuId)).thenReturn(5);
         cartService.addToCart(testUserId, dto);
-
-        // Assert
-        verify(cartItemMapper).updateById(argThat(item -> item.getQuantity() == 5 && item.getSelected() == 1));
-        verify(cartItemMapper, never()).insert(any(CartItem.class));
+        verify(cartItemMapper).increment(testUserId, testProductId, testSkuId, 3);
+        verify(cartItemMapper).lockedQuantity(testUserId, testSkuId);
     }
 
     /**
@@ -110,25 +99,14 @@ class CartServiceImplTest {
         sku.setProductId(testProductId);
         sku.setStock(5);
         sku.setStatus(1);
-        sku.setProductId(testProductId);
         Product product = new Product();
         product.setStatus(1);
         when(productMapper.selectById(testProductId)).thenReturn(product);
 
         when(skuMapper.selectById(testSkuId)).thenReturn(sku);
-        when(cartItemMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
-
-        // Act
+        when(cartItemMapper.lockedQuantity(testUserId, testSkuId)).thenReturn(2);
         cartService.addToCart(testUserId, dto);
-
-        // Assert
-        verify(cartItemMapper).insert(argThat(item -> 
-            item.getUserId().equals(testUserId) && 
-            item.getSkuId().equals(testSkuId) && 
-            item.getQuantity() == 2 &&
-            item.getSelected() == 1
-        ));
-        verify(cartItemMapper, never()).updateById(any(CartItem.class));
+        verify(cartItemMapper).increment(testUserId, testProductId, testSkuId, 2);
     }
 
     /**
@@ -162,6 +140,7 @@ class CartServiceImplTest {
         item.setId(cartId);
         item.setUserId(testUserId);
         item.setQuantity(2);
+        item.setSelected(1);
 
         when(cartItemMapper.selectById(cartId)).thenReturn(item);
 
@@ -169,11 +148,18 @@ class CartServiceImplTest {
         item.setSkuId(testSkuId);
         ProductSku sku = new ProductSku();
         sku.setStock(newQuantity);
+        item.setProductId(testProductId);
+        sku.setProductId(testProductId);
+        sku.setStatus(1);
+        Product product = new Product();
+        product.setId(testProductId);
+        product.setStatus(1);
+        when(productMapper.selectById(testProductId)).thenReturn(product);
         when(skuMapper.selectById(testSkuId)).thenReturn(sku);
         cartService.updateQuantity(testUserId, cartId, newQuantity);
 
         // Assert
-        verify(cartItemMapper).updateById(argThat(i -> i.getQuantity() == newQuantity));
+        verify(cartItemMapper).updateById(argThat(i -> i.getQuantity().equals(newQuantity) && i.getSelected() == null));
     }
 
     /**
@@ -265,7 +251,7 @@ class CartServiceImplTest {
     @Test
     void getCartCount_shouldReturnCount() {
         // Arrange
-        when(cartItemMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(3L);
+        when(cartItemMapper.quantitySum(testUserId)).thenReturn(3);
 
         // Act
         int count = cartService.getCartCount(testUserId);
@@ -281,7 +267,7 @@ class CartServiceImplTest {
     void getCartList_shouldReturnEmptyCart_whenUserHasNoItems() {
         // Arrange
         when(cartItemMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(Collections.emptyList());
-        when(promotionRuleMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(Collections.emptyList());
+
 
         // Act
         CartListVO result = cartService.getCartList(testUserId);
@@ -321,8 +307,9 @@ class CartServiceImplTest {
         product.setStatus(1);
 
         when(cartItemMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(Arrays.asList(item));
-        when(skuMapper.selectById(testSkuId)).thenReturn(sku);
-        when(productMapper.selectById(testProductId)).thenReturn(product);
+        sku.setStatus(1);
+        when(skuMapper.selectBatchIds(anyCollection())).thenReturn(java.util.List.of(sku));
+        when(productMapper.selectBatchIds(anyCollection())).thenReturn(java.util.List.of(product));
         when(promotionRuleMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(Collections.emptyList());
 
         // Act
@@ -370,8 +357,9 @@ class CartServiceImplTest {
         rule.setStatus(1);
 
         when(cartItemMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(Arrays.asList(item));
-        when(skuMapper.selectById(testSkuId)).thenReturn(sku);
-        when(productMapper.selectById(testProductId)).thenReturn(product);
+        sku.setStatus(1);
+        when(skuMapper.selectBatchIds(anyCollection())).thenReturn(java.util.List.of(sku));
+        when(productMapper.selectBatchIds(anyCollection())).thenReturn(java.util.List.of(product));
         when(promotionRuleMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(Arrays.asList(rule));
 
         // Act
@@ -385,12 +373,31 @@ class CartServiceImplTest {
     }
 
     @Test
-    void addingMoreThanStockKeepsPreviousQuantity() {
+    void changingQuantityRejectsDisabledSku() {
+        CartItem item = new CartItem();
+        item.setUserId(testUserId);
+        item.setProductId(testProductId);
+        item.setSkuId(testSkuId);
+        ProductSku sku = new ProductSku();
+        sku.setStatus(0);
+        sku.setStock(5);
+        sku.setProductId(testProductId);
+        Product product = new Product();
+        product.setId(testProductId);
+        product.setStatus(1);
+        when(cartItemMapper.selectById(1L)).thenReturn(item);
+        when(skuMapper.selectById(testSkuId)).thenReturn(sku);
+        when(productMapper.selectById(testProductId)).thenReturn(product);
+        var error = assertThrows(BizException.class, () -> cartService.updateQuantity(testUserId, 1L, 2));
+        assertEquals(ResultCode.PRODUCT_OFF_SHELF, error.getResultCode());
+        verify(cartItemMapper, never()).updateById(any(CartItem.class));
+    }
+
+    @Test
+    void addingMoreThanStockThrowsToRollBackIncrement() {
         CartAddDto dto = new CartAddDto();
         dto.setSkuId(testSkuId);
         dto.setQuantity(2);
-        CartItem item = new CartItem();
-        item.setQuantity(1);
         ProductSku sku = new ProductSku();
         sku.setStock(2);
         sku.setStatus(1);
@@ -399,11 +406,10 @@ class CartServiceImplTest {
         product.setStatus(1);
         when(productMapper.selectById(testProductId)).thenReturn(product);
         when(skuMapper.selectById(testSkuId)).thenReturn(sku);
-        when(cartItemMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(item);
+        when(cartItemMapper.lockedQuantity(testUserId, testSkuId)).thenReturn(3);
 
         BizException exception = assertThrows(BizException.class, () -> cartService.addToCart(testUserId,dto));
         assertEquals(ResultCode.STOCK_NOT_ENOUGH, exception.getResultCode());
-        assertEquals(1, item.getQuantity());
-        verify(cartItemMapper, never()).updateById(any(CartItem.class));
+        verify(cartItemMapper).increment(testUserId, testProductId, testSkuId, 2);
     }
 }

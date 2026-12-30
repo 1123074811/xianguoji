@@ -16,6 +16,8 @@ public interface CartService {
 
     void deleteItem(Long uid, Long cartId);
 
+    void deleteItems(Long uid, java.util.List<Long> ids);
+
     void clearCart(Long uid);
 
     int getCartCount(Long uid);

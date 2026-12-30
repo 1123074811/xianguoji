@@ -6,7 +6,7 @@ import com.xianguoji.server.common.exception.BizException;
 import com.xianguoji.server.common.result.ResultCode;
 import com.xianguoji.server.module.promo.dto.UsableCouponQry;
 import com.xianguoji.server.module.promo.entity.Coupon;
-import com.xianguoji.server.module.promo.entity.PromotionRule;
+import com.xianguoji.server.module.promo.service.PromotionQuote;
 import com.xianguoji.server.module.promo.entity.UserCoupon;
 import com.xianguoji.server.module.promo.mapper.CouponMapper;
 import com.xianguoji.server.module.promo.mapper.PromotionRuleMapper;
@@ -200,16 +200,7 @@ public class PromoServiceImpl implements PromoService {
 
     @Override
     public BigDecimal calculateDiscount(BigDecimal goodsAmount) {
-        List<PromotionRule> rules = promotionRuleMapper.selectList(
-                new LambdaQueryWrapper<PromotionRule>()
-                        .eq(PromotionRule::getStatus, 1)
-                        .orderByDesc(PromotionRule::getMinAmount));
-        for (PromotionRule rule : rules) {
-            if (goodsAmount.compareTo(rule.getMinAmount()) >= 0) {
-                return rule.getDiscount();
-            }
-        }
-        return BigDecimal.ZERO;
+        return PromotionQuote.load(promotionRuleMapper, goodsAmount).discount();
     }
 
     private CouponVO toCouponVO(Coupon c) {

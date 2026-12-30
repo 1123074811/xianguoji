@@ -14,6 +14,9 @@ export const cartApi = {
   updateSelected: (data: { ids: number[]; selected: 0 | 1 }) =>
     request<void>({ url: '/api/u/cart/selected', method: 'PUT', data }),
 
+  removeMany: (ids: number[]) =>
+    request<void>({ url: '/api/u/cart/remove', method: 'POST', data: { ids } }),
+
   delete: (id: number) =>
     request<void>({ url: `/api/u/cart/${id}`, method: 'DELETE' }),
 

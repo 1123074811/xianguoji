@@ -58,6 +58,10 @@ class PromoServiceTest extends AbstractServiceTest {
     @org.junit.jupiter.api.BeforeEach
     void initializeScripts() {
         promoService.init();
+        var builder = new org.apache.ibatis.builder.MapperBuilderAssistant(
+                new com.baomidou.mybatisplus.core.MybatisConfiguration(), "promo-test");
+        builder.setCurrentNamespace(UserCouponMapper.class.getName());
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(builder, UserCoupon.class);
     }
 
     @Test void expiredFutureAndDepletedCouponsAreNotOffered() {
@@ -259,6 +263,7 @@ class PromoServiceTest extends AbstractServiceTest {
                 promoService.receiveCoupon(uid, couponId);
             });
 
+            verify(userCouponMapper).insert(any(UserCoupon.class));
             // Verify rollback was attempted
             verify(stringRedisTemplate, atLeastOnce()).opsForValue();
         }

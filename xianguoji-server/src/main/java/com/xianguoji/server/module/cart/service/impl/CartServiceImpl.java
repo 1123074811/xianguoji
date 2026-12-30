@@ -7,6 +7,7 @@ import com.xianguoji.server.common.result.ResultCode;
 import com.xianguoji.server.module.cart.dto.CartAddDto;
 import com.xianguoji.server.module.cart.dto.CartSelectedDto;
 import com.xianguoji.server.module.cart.entity.CartItem;
+import com.xianguoji.server.module.cart.service.CartLine;
 import com.xianguoji.server.module.cart.mapper.CartItemMapper;
 import com.xianguoji.server.module.cart.service.CartService;
 import com.xianguoji.server.module.cart.vo.CartItemVO;
@@ -15,7 +16,7 @@ import com.xianguoji.server.module.catalog.entity.Product;
 import com.xianguoji.server.module.catalog.entity.ProductSku;
 import com.xianguoji.server.module.catalog.mapper.ProductMapper;
 import com.xianguoji.server.module.catalog.mapper.ProductSkuMapper;
-import com.xianguoji.server.module.promo.entity.PromotionRule;
+import com.xianguoji.server.module.promo.service.PromotionQuote;
 import com.xianguoji.server.module.promo.mapper.PromotionRuleMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -38,31 +39,21 @@ public class CartServiceImpl implements CartService {
         List<CartItem> items = cartItemMapper.selectList(
                 new LambdaQueryWrapper<CartItem>().eq(CartItem::getUserId, uid).orderByDesc(CartItem::getUpdatedAt));
 
-        List<CartItemVO> voList = items.stream().map(this::toCartItemVO).toList();
+        var voList = CartLine.load(items, skuMapper, productMapper).stream().map(this::toCartItemVO).toList();
 
         BigDecimal totalAmount = voList.stream()
-                .filter(i -> i.getSelected() == 1)
+                .filter(i -> i.getSelected() == 1 && i.getProductStatus() == 1 && i.getStock() >= i.getQuantity())
                 .map(CartItemVO::getSubtotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        // 满减计算
-        BigDecimal discountAmount = BigDecimal.ZERO;
-        String promotionTip = "";
-        List<PromotionRule> rules = promotionRuleMapper.selectList(
-                new LambdaQueryWrapper<PromotionRule>().eq(PromotionRule::getStatus, 1).orderByDesc(PromotionRule::getMinAmount));
-        for (PromotionRule rule : rules) {
-            if (totalAmount.compareTo(rule.getMinAmount()) >= 0) {
-                discountAmount = rule.getDiscount();
-                promotionTip = rule.getName();
-                break;
-            }
-        }
-
+        var promotion = PromotionQuote.load(promotionRuleMapper, totalAmount);
+        String tip = promotion.applied();
+        if (!promotion.next().isBlank()) tip = tip.isBlank() ? promotion.next() : tip + "，" + promotion.next();
         return CartListVO.builder()
                 .items(voList)
                 .totalAmount(totalAmount)
-                .discountAmount(discountAmount)
-                .promotionTip(promotionTip)
+                .discountAmount(promotion.discount())
+                .promotionTip(tip)
                 .build();
     }
 
@@ -76,27 +67,10 @@ public class CartServiceImpl implements CartService {
         if (!Integer.valueOf(1).equals(sku.getStatus()) || product == null || !Integer.valueOf(1).equals(product.getStatus()))
             throw new BizException(ResultCode.PRODUCT_OFF_SHELF);
 
-        CartItem existing = cartItemMapper.selectOne(
-                new LambdaQueryWrapper<CartItem>()
-                        .eq(CartItem::getUserId, uid)
-                        .eq(CartItem::getSkuId, dto.getSkuId()));
-
-        long total = (existing == null ? 0L : existing.getQuantity().longValue()) + dto.getQuantity();
-        if (total>9999) throw new BizException(ResultCode.PARAM_ERROR,"单个规格最多9999件");
+        cartItemMapper.increment(uid, sku.getProductId(), dto.getSkuId(), dto.getQuantity());
+        int total = cartItemMapper.lockedQuantity(uid, dto.getSkuId());
+        if (total > 9999) throw new BizException(ResultCode.PARAM_ERROR,"单个规格最多9999件");
         if (total > sku.getStock()) throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
-        if (existing != null) {
-            existing.setSelected(1);
-            existing.setQuantity(existing.getQuantity() + dto.getQuantity());
-            cartItemMapper.updateById(existing);
-        } else {
-            CartItem item = new CartItem();
-            item.setUserId(uid);
-            item.setProductId(sku.getProductId());
-            item.setSkuId(dto.getSkuId());
-            item.setQuantity(dto.getQuantity());
-            item.setSelected(1);
-            cartItemMapper.insert(item);
-        }
     }
 
     @Override
@@ -105,11 +79,14 @@ public class CartServiceImpl implements CartService {
         if (item == null || !item.getUserId().equals(uid)) {
             throw new BizException(ResultCode.NOT_FOUND, "购物车项不存在");
         }
-        ProductSku sku = skuMapper.selectById(item.getSkuId());
-        if (quantity == null || quantity < 1) throw new BizException(ResultCode.PARAM_ERROR);
-        if (sku == null || quantity > sku.getStock()) throw new BizException(ResultCode.STOCK_NOT_ENOUGH);
-        item.setQuantity(quantity);
-        cartItemMapper.updateById(item);
+        if (quantity == null || quantity < 1 || quantity > 9999) throw new BizException(ResultCode.PARAM_ERROR);
+        new CartLine(item, skuMapper.selectById(item.getSkuId()), productMapper.selectById(item.getProductId()))
+                .requireAvailable(quantity);
+        // 只写数量，避免覆盖并发勾选或取消勾选。
+        CartItem change = new CartItem();
+        change.setId(cartId);
+        change.setQuantity(quantity);
+        cartItemMapper.updateById(change);
     }
 
     @Override
@@ -135,14 +112,21 @@ public class CartServiceImpl implements CartService {
 
     @Override
     public int getCartCount(Long uid) {
-        return Math.toIntExact(cartItemMapper.selectCount(
-                new LambdaQueryWrapper<CartItem>().eq(CartItem::getUserId, uid)));
+        return cartItemMapper.quantitySum(uid);
     }
 
-    private CartItemVO toCartItemVO(CartItem item) {
-        ProductSku sku = skuMapper.selectById(item.getSkuId());
-        Product product = productMapper.selectById(item.getProductId());
+    @Override
+    public void deleteItems(Long uid, List<Long> ids) {
+        if (ids == null || ids.isEmpty()) throw new BizException(ResultCode.PARAM_ERROR);
+        cartItemMapper.delete(new LambdaQueryWrapper<CartItem>()
+                .eq(CartItem::getUserId, uid).in(CartItem::getId, ids));
+    }
 
+    private CartItemVO toCartItemVO(CartLine line) {
+        CartItem item = line.item();
+        ProductSku sku = line.sku();
+        Product product = line.product();
+        boolean available = line.available();
         BigDecimal price = sku != null ? sku.getPrice() : BigDecimal.ZERO;
         BigDecimal subtotal = price.multiply(BigDecimal.valueOf(item.getQuantity()));
 
@@ -155,8 +139,8 @@ public class CartServiceImpl implements CartService {
                 .specName(sku != null ? sku.getSpecName() : "")
                 .price(price)
                 .originalPrice(sku != null ? sku.getOriginalPrice() : null)
-                .stock(sku != null ? sku.getStock() : 0)
-                .productStatus(product != null ? product.getStatus() : 0)
+                .stock(available ? sku.getStock() : 0)
+                .productStatus(available ? 1 : 0)
                 .quantity(item.getQuantity())
                 .selected(item.getSelected())
                 .subtotal(subtotal)

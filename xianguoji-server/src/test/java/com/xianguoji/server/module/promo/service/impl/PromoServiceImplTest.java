@@ -164,22 +164,8 @@ class PromoServiceImplTest {
      */
     @Test
     void calculateDiscount_shouldReturnZero_whenAmountIsZero() {
-        // Arrange
-        PromotionRule rule = new PromotionRule();
-        rule.setId(1L);
-        rule.setName("满100减20");
-        rule.setMinAmount(new BigDecimal("100.00"));
-        rule.setDiscount(new BigDecimal("20.00"));
-        rule.setStatus(1);
-
-        when(promotionRuleMapper.selectList(any(LambdaQueryWrapper.class)))
-                .thenReturn(List.of(rule));
-
-        // Act
-        BigDecimal discount = promoService.calculateDiscount(BigDecimal.ZERO);
-
-        // Assert
-        assertEquals(BigDecimal.ZERO, discount);
+        assertEquals(BigDecimal.ZERO, promoService.calculateDiscount(BigDecimal.ZERO));
+        verifyNoInteractions(promotionRuleMapper);
     }
 
     /**
