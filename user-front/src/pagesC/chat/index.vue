@@ -28,10 +28,13 @@
         <view class="welcome-info">
           <text class="welcome-name">{{ session.manualOnly?'鲜果记客服':'鲜果记智能助手' }}</text>
           <text v-if="session.manualOnly" class="welcome-desc">发送消息后将进入人工接待队列，您也可以先留言。</text>
-          <text v-else class="welcome-desc">你好，我是鲜果记 AI 助手。可以帮你查订单、看售后进度或挑水果。需要店员时，发「转人工」即可申请。</text>
+          <text v-else class="welcome-desc">可以一次问几件事。开票、改约和部分退款都要你确认后才会提交。需要店员时，发「转人工」即可申请。</text>
         </view>
       </view>
 
+      <view v-if="!messages.length && !loading && !manual && !session.manualOnly" class="agent-examples">
+        <button v-for="q in examples" :key="q" @tap="sendText(q)">{{ q }} ›</button>
+      </view>
       <view
         v-for="msg in messages"
         :key="msg.id"
@@ -92,6 +95,22 @@
               <text class="choice-title">{{ card.title }}</text>
               <text>{{ card.time }} · {{ card.fulfilment }}</text>
               <text class="choice-action">{{ card.state }}　{{ card.select ? '咨询此单' : '查看订单详情' }} ›</text>
+            </view>
+            <view v-else-if="card.kind==='faq'" class="source-note">知识库 · {{ card.title }} · v{{ card.version }}</view>
+            <view v-else-if="card.kind==='alerts'" class="choice choice-action" @tap="openBuyer('alerts')">降价与到货提醒 ›</view>
+            <view v-else-if="card.kind==='tickets'" class="choice choice-action" @tap="openTickets">服务工单与评价 ›</view>
+            <view v-else-if="card.kind==='points'" class="choice choice-action" @tap="openBuyer('points')">查看积分商城 ›</view>
+            <view v-else-if="card.kind==='bills'" class="choice choice-action" @tap="openBuyer('bills')">账单与发票 ›</view>
+            <view v-else-if="card.kind==='detail'" class="choice choice-action" @tap="chooseOrder(card)">{{ card.title }} ›</view>
+            <view v-else-if="card.kind==='action' && card.action" class="choice agent-action">
+              <text class="choice-title">{{ card.title }} · 尾号 {{ card.orderNo?.slice(-4) }}</text>
+              <text v-if="card.label" class="refund-line">{{ card.label }}</text>
+              <template v-if="msg.id===lastAnswer?.id">
+                <input :placeholder="prompts[card.action]" :maxlength="card.action==='INVOICE'?80:150"
+                  :value="drafts[actionKey(msg.id,card)] || ''" @input="drafts[actionKey(msg.id,card)]=$event.detail.value" />
+                <button :disabled="sending" @tap="confirmAction(msg.id,card)">核对并提交</button>
+              </template>
+              <text v-else>历史申请卡片，已关闭</text>
             </view>
             <view v-else-if="card.kind==='coupons'" class="choice choice-action" @tap="myCoupons">我的优惠券 ›</view>
             <view v-else-if="card.kind==='orders'" class="choice choice-action" @tap="myOrders">我的订单 ›</view>
@@ -164,6 +183,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onUnmounted } from 'vue';
 import { onLoad, onShow, onHide } from '@dcloudio/uni-app';
+import { openBuyer } from '@/api/modules/buyer';
 import { catalogApi } from '@/api/modules/catalog';
 import { chatApi } from './api';
 import type { ChatMessageVO, ProductCardVO, ChatSendDto, ChatState, SupportCard } from '@/api/types/chat';
@@ -200,9 +220,33 @@ const latestOffer = computed(() => lastAnswer.value?.cards?.some(c=>c.kind==='re
   ? lastAnswer.value.id : undefined);
 const feedbackFor = computed(() => {
   const answer=lastAnswer.value;
-  return answer?.cards?.some(c=>['sku','faq','coupons'].includes(c.kind) || (c.kind==='order' && !c.select))
+  return !latestOffer.value && answer?.cards?.some(c=>['sku','faq','coupons'].includes(c.kind) || (c.kind==='order' && !c.select))
     ? answer.id : undefined;
 });
+const examples=['查订单和优惠券','积分能换什么','收到坏果怎么办','如何申请补发','我要开发票','我想改约自提','只退一件'];
+function actionKey(id:number,card:SupportCard) {
+  return [id,card.action,card.item].join('-');
+}
+const drafts=ref<Record<string,string>>({});
+const prompts={INVOICE:'请填写发票抬头',PICKUP_CHANGE:'希望自提的日期与时间',PARTIAL:'请填写退款原因'};
+function confirmAction(id:number,card:SupportCard) {
+  const action=card.action;
+  if (!action || lastAnswer.value?.id!==id || sending.value) return;
+  const key=actionKey(id,card);
+  const input=drafts.value[key]?.trim();
+  if (!input) return uni.showToast({title:prompts[action],icon:'none'});
+  const version=session.value.version;
+  uni.showModal({
+    title:card.title,
+    content:[`订单尾号 ${card.orderNo?.slice(-4)}`,card.label,input,'提交后由商家处理。'].filter(Boolean).join('\n'),
+    confirmText:'提交申请',cancelText:'再检查',
+    success:async res=>{
+      if (!res.confirm || lastAnswer.value?.id!==id || sending.value) return;
+      await send({msgType:'text',content:'确认提交申请',confirmAction:action,actionInput:input,actionItemId:card.item,version,replyToId:id});
+      if (lastAnswer.value?.id!==id) delete drafts.value[key];
+    }
+  });
+}
 const shortcuts = ['查订单','申请售后','推荐水果','配送与自提'];
 const orderNo = ref('');
 const more = ref(false);
@@ -211,6 +255,7 @@ let visible = false;
 let polling = false;
 let again = false;
 let reading = false;
+let fastUntil=0;
 let followupTimer: ReturnType<typeof setTimeout> | undefined;
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 let readTimer: ReturnType<typeof setTimeout> | undefined;
@@ -313,7 +358,11 @@ async function sync(older=false) {
     const end=messages.value[messages.value.length-1]?.id;
     if (older && first) scrollIntoView.value='msg-'+first;
     else if (end && previous!==end) scrollIntoView.value='msg-'+end;
-    if (previous!==end && !older && !manual.value && messages.value.at(-1)?.actorKind==='BUYER') {
+    if (previous!==end) {
+      drafts.value={};
+      fastUntil=Date.now()+6000;
+    }
+    if (Date.now()<fastUntil && !older && !manual.value && messages.value.at(-1)?.actorKind==='BUYER') {
       clearTimeout(followupTimer);
       followupTimer=setTimeout(()=>sync(),450);
     }
@@ -490,6 +539,12 @@ function openTickets(){uni.navigateTo({url:'/pagesC/buyer/index?tab=tickets'})}
 .actor { font-size:22rpx; color:#477054; }
 .choice { background:white; border:1px solid #dbebdd; border-radius:20rpx; padding:20rpx; color:#637069; font-size:23rpx; margin-top:8rpx; }
 .choice text { display:block; line-height:1.7; }
+.agent-examples { display:flex; flex-wrap:wrap; gap:16rpx; margin:20rpx 0; }
+.agent-examples button { margin:0; color:#155037; background:white; border-radius:36rpx; font-size:26rpx; }
+.refund-line { display:block; color:#174737; line-height:1.5; margin:10rpx 0; overflow-wrap:anywhere; }
+.agent-action input { margin:12rpx 0; padding:14rpx; background:white; border-radius:12rpx; border:1px solid #dae7de; color:#173323; }
+.agent-action button { color:white; background:#086245; border-radius:36rpx; font-size:26rpx; }
+.source-note { font-size:22rpx; color:#52695c; margin-top:12rpx; }
 .choice-title { font-weight:600; color:#183723; font-size:26rpx; }
 .choice-action { color:$color-primary; font-weight:600; }
 .sku { display:flex; align-items:center; gap:14rpx; }

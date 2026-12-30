@@ -21,7 +21,11 @@ export interface ProductCardVO {
   specName: string;
 }
 
+type AgentAction = 'INVOICE' | 'PICKUP_CHANGE' | 'PARTIAL';
 export interface ChatSendDto {
+  confirmAction?: AgentAction;
+  actionInput?: string;
+  actionItemId?: number;
   clientMessageId?: string;
   skuId?: number;
   orderNo?: string;
@@ -35,7 +39,11 @@ export interface ChatSendDto {
 
 export type ChatState = 'AI_ACTIVE' | 'QUEUED' | 'HUMAN_ACTIVE' | 'CLOSED';
 export interface SupportCard {
-  kind: 'order' | 'orders' | 'sku' | 'faq' | 'coupons' | 'requestStaff';
+  kind: 'order' | 'orders' | 'sku' | 'faq' | 'coupons' | 'requestStaff' | 'detail' | 'points' | 'bills' | 'alerts' | 'tickets' | 'action';
+  action?: AgentAction;
+  item?: number;
+  label?: string;
+  version?: number;
   request?: string;
   title?: string;
   image?: string;
@@ -47,7 +55,7 @@ export interface SupportCard {
   subtotal?: string;
   orderNo?: string;
   time?: string;
-  state?: string;
+  state?: string | number;
   fulfilment?: string;
   select?: boolean;
   afterSale?: boolean;

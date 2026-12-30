@@ -84,12 +84,15 @@ export interface Policy {
   testers:string
 }
 export interface RolloutReport {
+  planner:boolean
+  published:number
+  tools:{traceId:number;time:string;tool:string;outcome:string}[]
   configured:boolean
   editable:boolean
   dailyLimit:number
   minuteLimit:number
   policy:Policy
-  today:{total:number;calls:number;matched:number;errors:number;pending:number;suppressed:number;fallback:number;latency?:number}
+  today:{total:number;calls:number;matched:number;reused:number;errors:number;pending:number;suppressed:number;fallback:number;latency?:number}
   latest:{traceId:number;outcome:string;intent?:string;model?:string;elapsed?:number;time:string}[]
   history:(Pick<Policy,'revision'|'mode'|'percentage'> & {operatorId:number;time:string})[]
 }
