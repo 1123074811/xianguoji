@@ -147,6 +147,16 @@ UNLOCK TABLES;
 -- Table structure for table `chat_message`
 --
 
+DROP TABLE IF EXISTS `chat_tool_run`;
+CREATE TABLE chat_tool_run (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  message_id BIGINT NOT NULL,
+  tool VARCHAR(32) NOT NULL,
+  outcome VARCHAR(20) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY ix_tool_created (created_at), KEY ix_tool_message (message_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 DROP TABLE IF EXISTS `chat_inference`;
 DROP TABLE IF EXISTS `chat_rollout`;
 DROP TABLE IF EXISTS `chat_session`;
@@ -470,6 +480,16 @@ LOCK TABLES `group_buy_activity` WRITE;
 INSERT INTO `group_buy_activity` VALUES (1,3,6,29.90,3,24,'2026-05-01 00:00:00','2026-06-30 23:59:59',46,12,1,'2026-05-04 16:03:17','2026-05-04 16:03:17'),(2,1,68,26.01,2,48,'2026-05-09 12:37:57','2026-06-30 23:59:00',80,30,1,'2026-05-04 16:03:17','2026-05-09 12:37:57'),(3,4,8,16.90,3,24,'2026-05-01 00:00:00','2026-06-30 23:59:59',36,10,1,'2026-05-04 16:03:17','2026-05-04 16:03:17'),(4,20,35,49.90,5,24,'2026-04-01 00:00:00','2026-04-30 23:59:59',50,8,0,'2026-05-04 16:03:17','2026-05-04 16:03:17'),(5,24,56,153.00,3,24,'2026-05-07 22:54:54','2026-05-08 22:54:00',3,0,0,'2026-05-07 22:54:54','2026-05-09 10:20:00');
 /*!40000 ALTER TABLE `group_buy_activity` ENABLE KEYS */;
 UNLOCK TABLES;
+
+-- 开团请求去重，与订单及拼团实例同库保存。
+CREATE TABLE IF NOT EXISTS group_checkout (
+  user_id BIGINT UNSIGNED NOT NULL,
+  request_key VARCHAR(72) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  request_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+  instance_id BIGINT UNSIGNED DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id,request_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 --
 -- Table structure for table `group_buy_instance`

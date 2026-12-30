@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS group_checkout (
+  user_id BIGINT UNSIGNED NOT NULL,
+  request_key VARCHAR(72) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  request_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+  instance_id BIGINT UNSIGNED DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id,request_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
