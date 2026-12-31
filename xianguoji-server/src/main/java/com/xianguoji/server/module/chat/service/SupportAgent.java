@@ -59,7 +59,7 @@ public class SupportAgent {
         boolean invoice=q.contains("发票") || q.contains("开票");
         boolean action=partial||change||invoice;
         if (action && q.matches(".*(不要|不想|不用|无需|别帮|不需要|取消|撤销|不退|不开).*")) return List.of();
-        if (q.matches(".*(物流|发货|到哪|查单|包裹|快递|查.{0,4}订单|订单.{0,4}(进度|状态)|寄出|送到).*")) tasks.add(Tool.ORDER);
+        if (q.matches(".*(支付|付款|扣款|物流|发货|到哪|查单|包裹|快递|查.{0,4}订单|订单.{0,4}(进度|状态)|寄出|送到).*")) tasks.add(Tool.ORDER);
         if (q.matches(".*(优惠券|代金券|抵用券|用券|几张券).*")) tasks.add(Tool.COUPON);
         if (q.matches(".*(积分|成长值|会员等级|会员权益).*")) tasks.add(Tool.MEMBER);
         if (q.matches(".*(营业时间|开门|打烊|几点关门).*")) tasks.add(Tool.HOURS);
@@ -90,7 +90,7 @@ public class SupportAgent {
                 case INVOICE, PICKUP_CHANGE, PARTIAL -> actions.prepare(uid,session,dto,task.name());
                 case ORDER, REFUND -> {
                     var lookup=new ChatSendDto();
-                    lookup.setContent(task.query+" "+dto.getContent().replaceAll("[^a-zA-Z0-9]+"," "));
+                    lookup.setContent(task.query+(dto.getContent().matches(".*(付款|支付|扣款).*")?"支付 ":" ")+dto.getContent().replaceAll("[^a-zA-Z0-9]+"," "));
                     lookup.setOrderNo(dto.getOrderNo());
                     yield rules.answer(uid,session,lookup);
                 }

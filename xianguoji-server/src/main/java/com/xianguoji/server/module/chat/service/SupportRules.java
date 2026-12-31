@@ -70,7 +70,7 @@ public class SupportRules {
             + "(?:[0-9一二两三四五六七八九十.]+(?:盒|份|箱|袋|个|包|斤|元|块|以内|以下))"
             + "(?:以内|以下|呢|吧|吗|可以吗|行吗|还有吗|多少钱|有货吗|怎么样|[？?！!。 ])*$");
     private static final Pattern PRODUCT_TERM = Pattern.compile("零食|小吃|坚果|果干|苹果|草莓|葡萄|香蕉|西瓜|橙|桃|梨|蓝莓|芒果|车厘子|荔枝|榴莲|樱桃|柚|火龙果|猕猴桃|菠萝|柑|橘|提子|凤梨|哈密瓜|牛油果|椰子|山竹|龙眼|杨梅|柠檬|枇杷");
-    private static final Pattern ORDER = Pattern.compile("订单|查单|物流|包裹|快递进度|到哪|发货|送达|送到|取货|什么时候能提|多久|还没到|退款|退货|售后|取消|这一单|这单|那单");
+    private static final Pattern ORDER = Pattern.compile("付款|支付|扣款|收款|订单|查单|物流|包裹|快递进度|到哪|发货|送达|送到|取货|什么时候能提|多久|还没到|退款|退货|售后|取消|这一单|这单|那单");
 
     static boolean needsOriginalFlow(String q) {
         String text=q.replaceAll("\\s+","");
@@ -213,7 +213,9 @@ public class SupportRules {
             card.put("refundable",r.getInt("pay_status")==1 && OrderStatus.isRefundableStatus(status));
             card.put("fee",r.getBigDecimal("delivery_fee").toPlainString());
             card.put("amount",r.getBigDecimal("pay_amount").toPlainString());
-            card.put("mock","MOCK".equalsIgnoreCase(r.getString("pay_method")));
+            card.put("offline","OFFLINE".equals(r.getString("pay_method")));
+            card.put("mock","MOCK".equalsIgnoreCase(r.getString("pay_method")) || "SANDBOX".equals(r.getString("pay_method")));
+            card.put("zero","ZERO".equals(r.getString("pay_method")));
             return card;
         },uid,selected,selected);
         if (cards.isEmpty()) {
@@ -245,13 +247,22 @@ public class SupportRules {
                 c.put("title",line+" · 尾号 "+no.substring(Math.max(0,no.length()-4)));
             }
             String state=switch(r.getInt("status")) {
-                case 0 -> "待审核"; case 1 -> "已同意"; case 2 -> "已拒绝"; case 3 -> "已退款"; default -> "请联系店员核实";
+                case 0 -> "待审核"; case 1 -> "已同意，等待退款确认"; case 2 -> "已拒绝"; case 3 -> "已退款"; default -> "请联系店员核实";
             };
             return ("MOCK".equalsIgnoreCase(r.getString("refund_channel")) || Boolean.TRUE.equals(c.get("mock"))?"模拟":"")
                     +"退款申请 ¥"+r.getBigDecimal("amount")+"，"+state
                     +(r.getTimestamp("handled_at")==null?"":"，处理时间 "+r.getTimestamp("handled_at").toLocalDateTime().toString().replace('T',' '));
         },uid,uid,no);
         String text="这笔订单目前"+c.get("state")+"。";
+        if(query.matches(".*(支付|扣款|付款|收款).*")) {
+            if(Boolean.TRUE.equals(c.get("zero"))) text+="本单应付 ¥0.00，无需付款。";
+            else if(Boolean.TRUE.equals(c.get("paid"))) {
+                text+=(Boolean.TRUE.equals(c.get("mock"))?"模拟支付已确认，没有真实扣款。":"已确认收款。")
+                        +"原订单金额 ¥"+c.get("amount")+"。";
+            } else if("已取消".equals(c.get("state"))) text+="订单已关闭，无需再付款。";
+            else if(Boolean.TRUE.equals(c.get("offline"))) text+="已选择线下付款，店员还未确认收款。";
+            else text+="订单尚未确认收款。如已付款，请进入收银台刷新查单，切勿重复付款。";
+        }
         if (query.contains("运费") || query.contains("配送费") || query.contains("邮费")) text+="这单配送费为 ¥"+c.get("fee")+"。";
         if ("到店自提".equals(c.get("fulfilment")) && query.matches(".*(送|多久|取货|提货|到哪).*")) {
             text+="这单选择了到店自提。";
