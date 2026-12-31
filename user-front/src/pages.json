@@ -88,6 +88,10 @@
           }
         },
         {
+          "path": "cashier/index",
+          "style": { "navigationBarTitleText": "鲜果记收银台" }
+        },
+        {
           "path": "payment-result/index",
           "style": {
             "navigationBarTitleText": "支付结果"

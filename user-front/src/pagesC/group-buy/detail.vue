@@ -28,7 +28,7 @@
       </template>
       <template v-else-if="instance?.status === 3">
         <text class="status status-fail">拼团失败</text>
-        <text class="desc">未达成团人数，关联订单已自动取消/退款</text>
+        <text class="desc">未达成团人数，请在订单中查看取消或退款进度</text>
       </template>
     </view>
 

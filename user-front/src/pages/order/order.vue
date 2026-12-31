@@ -116,6 +116,8 @@ const STATUS_MAP: Record<number, string> = {
   0: '待付款', 1: '待接单', 2: '备货中', 3: '配送中', 4: '待自提', 5: '已完成', 6: '已取消', 7: '退款中', 8: '已退款',
 };
 function statusText(order: OrderVO) {
+  if (order.payMethod === 'OFFLINE' && !order.payStatus && order.status < 5)
+    return order.deliveryType === 2 ? '到店付款' : '货到付款';
   if (isGrouping(order)) return order.payStatus===1 ? '已支付 · 拼团中' : '待付款 · 拼团中';
   return STATUS_MAP[order.status] || '未知';
 }
@@ -261,7 +263,7 @@ function getOrderButtons(order: OrderVO) {
   switch (order.status) {
     case 0: btns.push({ text: '查看详情', primary: false }, { text: '取消订单', primary: false }, { text: '立即支付', primary: true }); break;
     case 1: case 2: btns.push({ text: '查看详情', primary: false }, { text: '提醒发货', primary: true }); break;
-    case 3: btns.push({ text: '查看详情', primary: false }, { text: '查看物流', primary: false }, { text: '确认收货', primary: true }); break;
+    case 3: btns.push({ text: '查看详情', primary: false }, { text: '查看物流', primary: false }); if (order.payStatus === 1) btns.push({ text: '确认收货', primary: true }); break;
     case 5: btns.push({ text: '查看详情', primary: false }, { text: '去评价', primary: true }, { text: '再次购买', primary: false }); break;
     default: btns.push({ text: '查看详情', primary: false });
   }
@@ -295,11 +297,7 @@ async function handleAction(order: OrderVO, btn: any) {
       });
       break;
     case '立即支付':
-      if ((import.meta.env.VITE_DEMO_PAY_METHOD || 'mock') === 'mock' && import.meta.env.VITE_ENABLE_WECHAT_PAY !== 'true') {
-        try { await orderApi.pay(order.orderNo, { payMethod: 'mock' }); }
-        catch (e) { console.warn('模拟支付未确认', e); }
-      }
-      uni.navigateTo({ url: `/pagesB/payment-result/index?orderNo=${order.orderNo}` });
+      uni.navigateTo({ url: '/pagesB/cashier/index?orderNo=' + order.orderNo });
       break;
     case '取消订单':
       uni.showModal({

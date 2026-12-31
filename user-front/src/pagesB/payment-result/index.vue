@@ -18,12 +18,13 @@
 
         <view class="btn-group">
           <button class="btn primary" @tap="goToOrderDetail">查看订单</button>
-          <button class="btn outline" @tap="goToHome">继续购物</button>
+          <button class="btn outline" v-if="groupId" @tap="showGroup">查看拼团</button>
+          <button v-else class="btn outline" @tap="goToHome">继续购物</button>
         </view>
       </view>
 
       <!-- Recommendations -->
-      <view class="recommend-section">
+      <view class="recommend-section" v-if="recommendations.length">
         <view class="section-header">
           <text class="title">精选推荐</text>
           <text class="desc">为您推荐更多时令好果</text>
@@ -54,6 +55,7 @@ import type { ProductVO } from '@/api/types/catalog';
 
 const status = ref('checking');
 const payAmount = ref('0.00');
+const groupId = ref<number>();
 const orderNo = ref('');
 const recommendations = ref<ProductVO[]>([]);
 const statusTitle = ref('正在核实订单');
@@ -64,15 +66,23 @@ onLoad(async options => {
   try {
     if (!orderNo.value) throw new Error('缺少订单号');
     const order = await orderApi.detail(orderNo.value);
+    groupId.value = order.groupBuyInstanceId;
     if (order.payStatus === 2 || order.status === 8) statusTitle.value = '已退款';
     else if (order.status === 6) statusTitle.value = '订单已取消';
     else if (order.status === 7) statusTitle.value = '退款中';
     else if (order.payStatus === 1) {
       status.value = 'success';
       payAmount.value = Number(order.payAmount).toFixed(2);
-      const mock = order.payMethod?.toUpperCase() === 'MOCK';
+      const mock = ['MOCK', 'SANDBOX'].includes(order.payMethod?.toUpperCase() || '');
       statusTitle.value = mock ? '模拟支付成功' : '已支付';
       statusDesc.value = mock ? '仅用于演示，未发生真实扣款' : '订单已确认付款';
+      if (order.payMethod === 'ZERO') {
+        statusTitle.value = '订单已确认';
+        statusDesc.value = '无需付款';
+      }
+    } else if (order.payMethod === 'OFFLINE') {
+      statusTitle.value = order.deliveryType === 2 ? '订单已提交，到店付款' : '订单已提交，货到付款';
+      statusDesc.value = '请在取货时向商家支付 ¥' + Number(order.payAmount).toFixed(2);
     } else {
       statusTitle.value = '订单已提交，待付款';
       statusDesc.value = '尚未收到付款确认，请在订单中查看进度';
@@ -92,12 +102,15 @@ onMounted(async () => {
   }
 });
 
+function showGroup() {
+  uni.redirectTo({ url: '/pagesC/group-buy/detail?id=' + groupId.value });
+}
 function goToHome() {
   uni.switchTab({ url: '/pages/index/index' });
 }
 
 function goToOrderDetail() {
-  uni.switchTab({ url: '/pages/order/order' });
+  uni.redirectTo({ url: '/pagesB/order-detail/index?orderNo=' + orderNo.value });
 }
 </script>
 

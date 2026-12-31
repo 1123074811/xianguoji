@@ -24,7 +24,7 @@
           <text class="group-text">{{ order.groupBuyInstance?.currentSize || 0 }}/{{ order.groupBuyInstance?.targetSize || 0 }} 人已参团</text>
           <text class="group-countdown">剩余 {{ groupCountdown }}</text>
         </view>
-        <text v-else-if="order.groupBuyInstance?.status===3 && order.status === 8" class="refund-tip">拼团失败，支付金额已模拟原路退回</text>
+        <text v-else-if="order.groupBuyInstance?.status===3 && order.status === 8" class="refund-tip">拼团失败，退款已完成</text>
       </view>
 
       <view v-if="order?.deliveryType===2" class="card refund-detail">
@@ -91,7 +91,7 @@
 
       <view v-if="order" class="card" style="text-align:center;color:#28783e;font-weight:600" @tap="consultOrder">咨询此订单</view>
       <view v-if="order?.refundNo" class="card refund-detail">
-        <view>{{order.refundStatus===3?'已退款':order.refundStatus===2?'退款被拒绝':'售后审核中'}}　¥{{order.refundAmount}}</view>
+        <view>{{order.refundStatus===3?'已退款':order.refundStatus===2?'退款被拒绝':order.refundStatus===1?'已批准，等待退款确认':'售后审核中'}}　¥{{order.refundAmount}}</view>
         <view>{{order.refundReason}}</view>
         <view v-if="order.rejectReason">驳回原因 · {{order.rejectReason}}</view>
         <view v-if="order.refundStatus===2" class="green" @tap="handleRefund">补充凭证并申请复核 ›</view>
@@ -128,7 +128,9 @@
       <view style="height:calc(160rpx + env(safe-area-inset-bottom))" />
     </scroll-view>
 
-    <!-- Bottom Actions -->
+    <view v-if="order?.status === 0" class="bottom-bar">
+      <button class="action-btn primary" @tap="continuePayment">继续付款</button>
+    </view>
     <view class="bottom-bar" v-if="order && order.payStatus === 1 && order.status >= 1 && order.status <= 5 && !isGrouping && (order.status!==5 || canAfterSale)">
       <button class="action-btn outline" :disabled="submittingRefund" @tap="handleRefund">申请售后</button>
       <button v-if="order.status === 3" class="action-btn primary" @tap="handleConfirm">确认收货</button>
@@ -165,7 +167,12 @@ import type { OrderVO } from '@/api/types/order';
 const STATUS_MAP: Record<number, string> = {
   0: '待付款', 1: '待接单', 2: '备货中', 3: '配送中', 4: '待自提', 5: '已完成', 6: '已取消', 7: '退款中', 8: '已退款',
 };
+function continuePayment() {
+  uni.navigateTo({ url: '/pagesB/cashier/index?orderNo=' + orderNo.value });
+}
 function statusText(s?: number) {
+  if (order.value?.payMethod === 'OFFLINE' && !order.value.payStatus && order.value.status < 5)
+    return STATUS_MAP[order.value.status] + (order.value.deliveryType === 2 ? ' · 到店付款' : ' · 货到付款');
   if (isGrouping.value) return order.value?.payStatus===1?'已付款，等待成团':'待付款，拼团中';
   return STATUS_MAP[s ?? -1] || '未知';
 }

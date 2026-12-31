@@ -4,7 +4,22 @@ import type {
   OrderPreviewVO, OrderSubmitDto, OrderVO, RefundVO, RefundSubmitDto,
 } from '@/api/types/order';
 
+export interface Cashier {
+  methods: string[];
+  status: number;
+  payStatus: number;
+  amount: string | number;
+  remaining: number;
+  deliveryType: number;
+  state: string;
+  group: number;
+}
+
 export const orderApi = {
+  cashier: (no: string, refresh = false) => request<Cashier>({
+    url: '/api/u/payment/' + encodeURIComponent(no) + (refresh ? '/query' : ''),
+    method: refresh ? 'POST' : 'GET'
+  }),
   fulfillment:(no:string,text:string)=>request<void>({url:'/api/u/order/'+no+'/fulfillment',method:'POST',data:{text}}),
   preview: (data: {
     addressId?: number;
@@ -22,7 +37,7 @@ export const orderApi = {
     request<{ orderNo: string }>({ url: '/api/u/order/submit', method: 'POST', data }),
 
   pay: (orderNo: string, data: { payMethod: string }) =>
-    request<any>({ url: `/api/u/order/${orderNo}/pay`, method: 'POST', data }),
+    request<{state: string; launch: Record<string, string>}>({ url: `/api/u/order/${orderNo}/pay`, method: 'POST', data }),
 
   page: (params: { page?: number; size?: number; tab?: string }) =>
     request<PageVO<OrderVO>>({ url: '/api/u/order/page', params }),

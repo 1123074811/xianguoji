@@ -44,7 +44,7 @@ export interface OrderSubmitDto {
   cartItemIds?: number[];
   userCouponId?: number;
   userRemark?: string;
-  payMethod: 'wechat' | 'alipay' | 'mock' | 'offline' | 'reservation';
+  payMethod?: 'wechat' | 'alipay' | 'mock' | 'offline' | 'reservation';
   groupBuyActivityId?: number;
   groupBuyInstanceId?: number;
 }

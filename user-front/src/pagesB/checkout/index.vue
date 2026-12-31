@@ -259,9 +259,6 @@ const routeOptions = ref<Record<string, string>>({});
 const groupBuyActivity = ref<GroupBuyActivityVO | null>(null);
 const groupBuyInstance = ref<GroupBuyInstanceVO | null>(null);
 const isGroupBuyMode = computed(() => !!(groupBuyActivity.value || groupBuyInstance.value));
-const isWechatPayEnabled = import.meta.env.VITE_ENABLE_WECHAT_PAY === 'true';
-const demoPayMethod = (import.meta.env.VITE_DEMO_PAY_METHOD || 'mock') as 'mock' | 'offline' | 'reservation';
-const currentPayMethod = computed(() => isWechatPayEnabled ? 'wechat' : demoPayMethod);
 
 const money = (amount?: string | number) => Number(amount ?? 0).toFixed(2);
 const previewFailed = ref(false);
@@ -506,21 +503,12 @@ async function submitOrder() {
         deliveryType: deliveryType.value,
         deliveryTime: deliveryType.value === 1 ? selectedTime.value || undefined : undefined,
         userRemark: remark.value || undefined,
-        payMethod: currentPayMethod.value,
       };
       const joined=groupBuyInstance.value;
       const result=joined?await promoApi.joinGroupBuy(joined.id,orderDto)
         :await promoApi.launchGroupBuy({requestKey:launchKey,activityId:groupBuyActivity.value!.id,...orderDto});
-      const instanceId=joined?.id || ('instanceId' in result ? result.instanceId : 0);
       uni.hideLoading();
-      if(currentPayMethod.value==='mock'){
-        try { await orderApi.pay(result.orderNo,{payMethod:'mock'}); }
-        catch {
-          uni.redirectTo({url:'/pagesB/payment-result/index?orderNo='+result.orderNo});
-          return;
-        }
-      }
-      uni.redirectTo({url:'/pagesC/group-buy/detail?id='+instanceId});
+      uni.redirectTo({ url: '/pagesB/cashier/index?orderNo=' + result.orderNo });
       return;
     }
 
@@ -533,17 +521,9 @@ async function submitOrder() {
       deliveryTime: deliveryType.value === 1 ? selectedTime.value || undefined : undefined,
       userCouponId: selectedCouponId.value,
       userRemark: remark.value || undefined,
-      payMethod: currentPayMethod.value,
     });
-    if (!isWechatPayEnabled && demoPayMethod === 'mock') {
-      try {
-        await orderApi.pay(result.orderNo, { payMethod: 'mock' });
-      } catch (e) {
-        console.warn('模拟支付失败，订单已提交', e);
-      }
-    }
     uni.hideLoading();
-    uni.redirectTo({ url: `/pagesB/payment-result/index?orderNo=${result.orderNo}&payMode=${currentPayMethod.value}` });
+    uni.redirectTo({ url: '/pagesB/cashier/index?orderNo=' + result.orderNo });
   } catch (e) {
     uni.hideLoading();
     console.warn('提交订单失败', e);
