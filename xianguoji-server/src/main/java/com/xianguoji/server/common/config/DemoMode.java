@@ -14,6 +14,8 @@ public class DemoMode {
         this.enabled = enabled;
     }
 
+    public boolean enabled() { return enabled; }
+
     public void requireEnabled() {
         if (!enabled) throw new BizException(ResultCode.BIZ_ERROR, "演示通道已关闭，真实通道尚未接入");
     }

@@ -38,6 +38,8 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
+import com.xianguoji.server.module.payment.*;
+import com.xianguoji.server.module.payment.PaymentChannel.Result;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -59,6 +61,15 @@ class OrderServiceImplTest {
     static class Config {
         @Bean com.xianguoji.server.common.config.DemoMode demoMode() {
             return new com.xianguoji.server.common.config.DemoMode(true);
+        }
+        @Bean PaymentBook payments(JdbcTemplate db,com.xianguoji.server.common.config.DemoMode demo) {
+            var gateway=mock(PaymentChannel.class);
+            when(gateway.name()).thenReturn("MOCK");
+            when(gateway.close(any())).thenAnswer(call -> {
+                var req=(PaymentChannel.Request)call.getArgument(0);
+                return new Result(req.ref(),req.cents(),"","CLOSED","");
+            });
+            return new PaymentBook(db,List.of(gateway),demo,true);
         }
         @Bean DataSource dataSource() {
             return new DriverManagerDataSource("jdbc:h2:mem:order_lifecycle;MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000;NON_KEYWORDS=USER", "sa", "");
@@ -88,6 +99,58 @@ class OrderServiceImplTest {
     }
 
     @Autowired OrderService orders;
+    @Autowired PaymentBook payments;
+
+    private void pay(String no) {
+        orders.preparePayment(1L,no,"MOCK");
+        var e=payments.find(no);
+        orders.settlePayment(no,new Result(e.ref(),e.cents(),"","PAID","TEST"+e.ref()),null);
+    }
+    private void settleRefund(String no) {
+        String ref=jdbc.queryForObject("SELECT refund_no FROM payment_refund WHERE order_no=?",String.class,no);
+        var e=payments.find(no);
+        var result=new Result(ref,e.cents(),e.ref(),"PAID","T"+ref);
+        orders.finishRefund(result);
+        orders.finishRefund(result);
+    }
+
+    @Test void onlyMatchingAmountsAndOwnersCanPay() {
+        String no=orders.submit(1L,submitDto());
+        assertThrows(BizException.class,()->orders.preparePayment(2L,no,"MOCK"));
+        assertThrows(BizException.class,()->orders.preparePayment(1L,no,"WECHAT"));
+        orders.preparePayment(1L,no,"MOCK");
+        var e=payments.find(no);
+        assertThrows(BizException.class,()->orders.settlePayment(no,new Result(e.ref(),1,"","PAID","bad"),null));
+        assertThrows(BizException.class,()->orders.settlePayment(no,new Result("bad",1700,"","PAID","bad"),null));
+        assertEquals(0,orderStatus());
+        orders.cancelOrder(1L,no);
+        assertEquals("CLOSED",payments.find(no).state());
+        assertThrows(BizException.class,()->orders.settlePayment(no,new Result(e.ref(),1700,"","PAID","late"),null));
+        assertRestored();
+    }
+
+    @Test void offlineOrderCannotCompleteBeforeCollection() {
+        String no=orders.submit(1L,submitDto());
+        orders.preparePayment(1L,no,"OFFLINE");
+        assertEquals(0,number("SELECT pay_status FROM `order`"));
+        assertThrows(BizException.class,()->applyRefund(no));
+        orders.acceptOrder(no);
+        orders.shipOrder(no,2,null,null);
+        String code=jdbc.queryForObject("SELECT pickup_code FROM `order`",String.class);
+        assertThrows(BizException.class,()->orders.pickupVerify(no,code));
+        var e=payments.find(no);
+        assertThrows(BizException.class,()->orders.settlePayment(no,new Result(e.ref(),1700,"","PAID","X"),null));
+        orders.settlePayment(no,new Result(e.ref(),1700,"","PAID","O"+e.ref()),7L);
+        orders.pickupVerify(no,code);
+        assertEquals(5,orderStatus());
+    }
+
+    @Test void expiredIntentCannotBeStarted() {
+        String no=orders.submit(1L,submitDto());
+        jdbc.update("UPDATE `order` SET created_at=?",LocalDateTime.now().minusMinutes(16));
+        assertThrows(BizException.class,()->orders.preparePayment(1L,no,"MOCK"));
+        assertNull(payments.find(no));
+    }
     @Autowired GroupBuyService groupBuy;
     @Autowired JdbcTemplate jdbc;
     @Autowired StockRedisHelper stock;
@@ -112,6 +175,14 @@ class OrderServiceImplTest {
             jdbc.execute(ddl.append(")").toString());
             jdbc.update("DELETE FROM " + table.getTableName());
         }
+        var migration=java.nio.file.Path.of("../database/migrations/V20270103__payments.sql");
+        if(!java.nio.file.Files.exists(migration)) migration=migration.subpath(1,migration.getNameCount());
+        try {
+            String ddl=java.nio.file.Files.readString(migration).replaceAll(",\\s*KEY [^\\n]+?\\)","").replaceAll(" ENGINE=[^;]+","");
+            for(String statement:ddl.split(";")) if(!statement.isBlank()) jdbc.execute(statement);
+        } catch(java.io.IOException ex) {throw new IllegalStateException(ex);}
+        for(String table:List.of("payment_order","payment_attempt","payment_refund","payment_notify","payment_exception"))
+            jdbc.update("DELETE FROM "+table);
         reset(stock, promo, notifications);
         redisStock.set(10);
         doAnswer(inv -> redisStock.get()).when(stock).getStock(1L);
@@ -243,8 +314,8 @@ class OrderServiceImplTest {
         assertEquals(8, redisStock.get());
         assertEquals(0, paidSales());
         verifyNoInteractions(notifications);
-        orders.pay(1L, no);
-        orders.pay(1L, no);
+        pay(no);
+        pay(no);
         assertEquals(1, orderStatus());
         assertEquals(1, number("SELECT pay_status FROM `order`"));
         assertEquals(2, number("SELECT COUNT(*) FROM order_status_log"));
@@ -328,7 +399,7 @@ class OrderServiceImplTest {
 
     @Test void nonMockPaymentCannotBeMarkedRefunded() {
         String no = orders.submit(1L, submitDto());
-        orders.pay(1L, no);
+        pay(no);
         jdbc.update("UPDATE `order` SET pay_method='wechat'");
         assertThrows(BizException.class, () -> orders.rejectOrder(no, "缺货"));
         assertEquals(1, orderStatus());
@@ -342,8 +413,10 @@ class OrderServiceImplTest {
 
     @Test void merchantRejectionCompletesRefundAndReleasesResources() {
         String no = orders.submit(1L, submitDto());
-        orders.pay(1L, no);
+        pay(no);
         orders.rejectOrder(no, "今日缺货");
+        assertEquals(7,orderStatus());
+        settleRefund(no);
         assertEquals(8, orderStatus());
         assertEquals(2, number("SELECT pay_status FROM `order`"));
         assertEquals(3, number("SELECT status FROM refund"));
@@ -362,10 +435,13 @@ class OrderServiceImplTest {
 
     @Test void unshippedRefundReleasesResourcesAndIsIdempotent() {
         String no = orders.submit(1L, submitDto());
-        orders.pay(1L, no);
+        pay(no);
         String refund = applyRefund(no);
         orders.approveRefund(refund);
         orders.approveRefund(refund);
+        assertEquals(7,orderStatus());
+        assertEquals(8, redisStock.get());
+        settleRefund(no);
         assertEquals(8, orderStatus());
         assertRestored();
         verify(stock, times(1)).rollback(1L, 2);
@@ -373,7 +449,7 @@ class OrderServiceImplTest {
 
     @Test void rejectedRefundRestoresRecordedOrderState() {
         String no = orders.submit(1L, submitDto());
-        orders.pay(1L, no);
+        pay(no);
         orders.acceptOrder(no);
         String refund = applyRefund(no);
         orders.rejectRefund(refund, "请联系客服");
@@ -384,10 +460,11 @@ class OrderServiceImplTest {
 
     @Test void shippedRefundDoesNotAutomaticallyRestockPerishableGoods() {
         String no = orders.submit(1L, submitDto());
-        orders.pay(1L, no);
+        pay(no);
         orders.acceptOrder(no);
         orders.shipOrder(no, 1, "配送员", "");
         orders.approveRefund(applyRefund(no));
+        settleRefund(no);
         assertEquals(8, orderStatus());
         assertEquals(8, redisStock.get());
         assertEquals(8, number("SELECT stock FROM product_sku WHERE id=1"));
@@ -395,13 +472,15 @@ class OrderServiceImplTest {
 
     @Test void committedPaymentWinsAgainstWaitingTimeout() throws Exception {
         String no = orders.submit(1L, submitDto());
+        orders.preparePayment(1L,no,"MOCK");
+        var e=payments.find(no);
         jdbc.update("UPDATE `order` SET created_at=?", LocalDateTime.now().minusHours(1));
         CountDownLatch paid = new CountDownLatch(1);
         CountDownLatch commit = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             Future<?> payment = executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
-                orders.pay(1L, no);
+                orders.settlePayment(no,new Result(e.ref(),e.cents(),"","PAID","T"+e.ref()),null);
                 paid.countDown();
                 await(commit);
             }));
@@ -462,10 +541,12 @@ class OrderServiceImplTest {
     @Test void expiredPaidGroupBuyRecordsRefundAndReleasesInventoryOnce() {
         groupBuy.launch(1L, groupBuyDto());
         String no = jdbc.queryForObject("SELECT order_no FROM `order`", String.class);
-        orders.pay(1L, no);
+        pay(no);
         jdbc.update("UPDATE group_buy_instance SET expire_at=?", LocalDateTime.now().minusHours(1));
         groupBuy.scanExpiredInstances();
         groupBuy.scanExpiredInstances();
+        assertEquals(7,orderStatus());
+        settleRefund(no);
         assertEquals(8, orderStatus());
         assertEquals(2, number("SELECT pay_status FROM `order`"));
         assertEquals(3, number("SELECT status FROM refund"));

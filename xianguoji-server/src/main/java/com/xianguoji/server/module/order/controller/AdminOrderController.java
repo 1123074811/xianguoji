@@ -20,6 +20,7 @@ import java.util.Map;
 public class AdminOrderController {
 
     private final OrderService orderService;
+    private final com.xianguoji.server.module.payment.PaymentService payments;
 
     @Operation(summary = "多条件分页")
     @GetMapping("/order/page")
@@ -48,6 +49,8 @@ public class AdminOrderController {
     @AdminRequired
     public R<Void> reject(@PathVariable String orderNo, @RequestBody Map<String, String> body) {
         orderService.rejectOrder(orderNo, body.get("reason"));
+        var refund=orderService.adminOrderDetail(orderNo).getRefundNo();
+        if(refund!=null) payments.refund(refund);
         return R.ok();
     }
 
@@ -97,6 +100,7 @@ public class AdminOrderController {
     @AdminRequired(roles = {"owner", "admin", "finance"})
     public R<Void> approveRefund(@PathVariable String refundNo) {
         orderService.approveRefund(refundNo);
+        payments.refund(refundNo);
         return R.ok();
     }
 

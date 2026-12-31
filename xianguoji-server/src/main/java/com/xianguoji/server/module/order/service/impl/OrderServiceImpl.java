@@ -1,7 +1,8 @@
 package com.xianguoji.server.module.order.service.impl;
 
 import com.xianguoji.server.module.shop.service.DeliveryWindows;
-import com.xianguoji.server.common.config.DemoMode;
+import com.xianguoji.server.module.payment.PaymentBook;
+import com.xianguoji.server.module.payment.PaymentChannel;
 import com.alibaba.excel.EasyExcel;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -75,7 +76,7 @@ public class OrderServiceImpl implements OrderService {
 
     private final com.xianguoji.server.module.catalog.service.Inventory inventory;
     private final org.springframework.jdbc.core.JdbcTemplate db;
-    private final DemoMode demoMode;
+    private final PaymentBook payments;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final OrderStatusLogMapper statusLogMapper;
@@ -271,7 +272,7 @@ public class OrderServiceImpl implements OrderService {
         order.setDeliveryFee(deliveryFee);
         order.setPayAmount(payAmount);
         order.setUserCouponId(dto.getUserCouponId());
-        order.setPayMethod(dto.getPayMethod());
+        // The channel is assigned by checkout, never by the order payload.
         order.setUserRemark(dto.getUserRemark());
 
         if (addr != null) {
@@ -328,43 +329,61 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Object pay(Long uid, String orderNo) {
-        Order order = getOrderForUpdate(orderNo);
-        if (!order.getUserId().equals(uid)) throw new BizException(ResultCode.ACCESS_DENIED);
-        if (order.getStatus() != OrderStatus.PENDING_PAY.getCode()) {
-            if (order.getPayStatus() != null && order.getPayStatus() == 1
-                    && order.getStatus() != OrderStatus.CANCELLED.getCode()
-                    && order.getStatus() != OrderStatus.REFUNDED.getCode()
-                    && order.getStatus() != OrderStatus.COMPLETED.getCode()) {
-                return Map.of(
-                        "payNo", order.getPayTradeNo() != null ? order.getPayTradeNo() : "",
-                        "orderNo", order.getOrderNo(),
-                        "payChannel", order.getPayMethod() != null ? order.getPayMethod() : "MOCK",
-                        "paidAt", order.getPayTime() != null ? order.getPayTime() : "",
-                        "status", order.getStatus()
-                );
-            }
-            throw new BizException(ResultCode.ORDER_STATUS_INVALID, "订单状态不允许支付");
+    public Order preparePayment(Long uid,String no,String method) {
+        Order order=getOrderForUpdate(no);
+        if(!order.getUserId().equals(uid)) throw new BizException(ResultCode.ACCESS_DENIED);
+        if(order.getPayStatus()==1 && order.getStatus()!=7) return order;
+        if("OFFLINE".equals(method) && method.equals(order.getPayMethod()) && order.getStatus()>=1
+                && order.getStatus()<=4 && order.getPayStatus()==0) return order;
+        if(order.getStatus()!=0 || order.getPayStatus()!=0)
+            throw new BizException(ResultCode.ORDER_STATUS_INVALID);
+        if(!order.getCreatedAt().plusMinutes(15).isAfter(LocalDateTime.now()))
+            throw PaymentBook.invalid("付款时间已过，请重新下单");
+        if(order.getGroupBuyInstanceId()!=null) {
+            if(db.queryForObject("SELECT COUNT(*) FROM group_buy_instance WHERE id=? AND status=1 AND expire_at>?",Integer.class,
+                    order.getGroupBuyInstanceId(),LocalDateTime.now())!=1)
+                throw PaymentBook.invalid("拼团已结束");
         }
-        demoMode.requireEnabled();
-        LocalDateTime paidAt = LocalDateTime.now();
-        String payNo = "MOCK" + OrderNoUtil.gen();
-        order.setStatus(OrderStatus.PENDING_ACCEPT.getCode());
+        var e=payments.begin(order,method);
+        if ("OFFLINE".equals(method)) {
+            order.setStatus(1);
+            order.setPayMethod(method);
+            orderMapper.updateById(order);
+            addStatusLog(order.getId(),0,1,1,uid,"线下付款，等待商家收款");
+            afterCommit(()->wsNotificationService.notifyNewOrder(no,order.getPayAmount().toPlainString(),"线下待收款"));
+        } else if ("ZERO".equals(method)) {
+            settlePayment(no,new PaymentChannel.Result(e.ref(),0,"","PAID","Z"+e.ref()),null);
+        }
+        return order;
+    }
+
+    @Override
+    @Transactional(rollbackFor=Exception.class)
+    public void settlePayment(String no,PaymentChannel.Result result,Long staff) {
+        Order order=getOrderForUpdate(no);
+        var e=payments.find(no);
+        PaymentBook.verify(e,result);
+        if ("PAID".equals(e.state()) && java.util.Objects.equals(e.trade(),result.trade())) return;
+        boolean offline="OFFLINE".equals(e.channel());
+        if(order.getPayStatus()!=0 || PaymentBook.cents(order.getPayAmount())!=e.cents()
+            || (offline ? staff==null || !java.util.Set.of(3,4).contains(order.getStatus()) : order.getStatus()!=0))
+            throw PaymentBook.invalid("请核对订单状态后再收款");
+        payments.record(e,result,staff);
+        int before=order.getStatus();
+        if(!offline) order.setStatus(1);
         order.setPayStatus(1);
-        order.setPayMethod("MOCK");
-        order.setPayTradeNo(payNo);
-        order.setPayTime(paidAt);
+        order.setPayMethod(e.channel());
+        order.setPayTradeNo(result.trade());
+        order.setPayTime(LocalDateTime.now());
         orderMapper.updateById(order);
-        addStatusLog(order.getId(), OrderStatus.PENDING_PAY.getCode(), OrderStatus.PENDING_ACCEPT.getCode(), 1, uid, "模拟支付成功");
-        if (order.getGroupBuyInstanceId()!=null) groupBuyService.onPaid(order.getGroupBuyInstanceId());
-        eventPublisher.publishEvent(new OrderPaidEvent(this, orderNo, order.getId(), order.getPayAmount().toPlainString(), order.getDeliveryType()));
-        return Map.of(
-                "payNo", payNo,
-                "orderNo", order.getOrderNo(),
-                "payChannel", "MOCK",
-                "paidAt", paidAt,
-                "status", order.getStatus()
-        );
+        addStatusLog(order.getId(),before,order.getStatus(),offline?2:3,staff,e.channel()+" 收款已确认");
+        // A late verified receipt must remain refundable even if the group has just expired.
+        if(order.getGroupBuyInstanceId()!=null && db.queryForObject(
+                "SELECT COUNT(*) FROM group_buy_instance WHERE id=? AND status=1 AND expire_at>?",
+                Integer.class,order.getGroupBuyInstanceId(),LocalDateTime.now())==1)
+            groupBuyService.onPaid(order.getGroupBuyInstanceId());
+        if(!offline) eventPublisher.publishEvent(new OrderPaidEvent(this,no,order.getId(),
+                order.getPayAmount().toPlainString(),order.getDeliveryType()));
     }
 
     @Override
@@ -410,10 +429,12 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private void cancelUnpaid(Order order, int operatorType, Long operatorId, String reason) {
+        int fromStatus=order.getStatus();
+        payments.close(order);
         order.setStatus(OrderStatus.CANCELLED.getCode());
         order.setCancelReason(reason);
         orderMapper.updateById(order);
-        addStatusLog(order.getId(), OrderStatus.PENDING_PAY.getCode(), OrderStatus.CANCELLED.getCode(),
+        addStatusLog(order.getId(), fromStatus, OrderStatus.CANCELLED.getCode(),
                 operatorType, operatorId, reason);
         releaseOrderResources(order);
         if (order.getGroupBuyInstanceId()!=null)
@@ -429,6 +450,7 @@ public class OrderServiceImpl implements OrderService {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "当前状态不可确认收货");
         }
         int fromStatus = order.getStatus();
+        if(!Integer.valueOf(1).equals(order.getPayStatus())) throw PaymentBook.invalid("请先由商家确认收款");
         order.setStatus(OrderStatus.COMPLETED.getCode());
         order.setFinishedAt(completionTime(order));
         orderMapper.updateById(order);
@@ -477,7 +499,7 @@ public class OrderServiceImpl implements OrderService {
         Order order = getOrderForUpdate(dto.getOrderNo());
         if (order.getGroupBuyInstanceId()!=null) groupBuyService.requireSuccess(order.getGroupBuyInstanceId());
         if (!order.getUserId().equals(uid)) throw new BizException(ResultCode.ACCESS_DENIED);
-        if (!OrderStatus.isRefundableStatus(order.getStatus())) {
+        if (!Integer.valueOf(1).equals(order.getPayStatus()) || !OrderStatus.isRefundableStatus(order.getStatus())) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "订单状态不允许退款");
         }
 
@@ -637,9 +659,11 @@ public class OrderServiceImpl implements OrderService {
         if (order.getStatus() != OrderStatus.PENDING_ACCEPT.getCode()) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID);
         }
-        if (!Integer.valueOf(1).equals(order.getPayStatus())) {
-            throw new BizException(ResultCode.ORDER_STATUS_INVALID);
+        if (order.getPayStatus()==0 && "OFFLINE".equals(order.getPayMethod())) {
+            cancelUnpaid(order,2,LoginContext.sid(),"商家拒绝线下订单："+reason);
+            return;
         }
+        if (!Integer.valueOf(1).equals(order.getPayStatus())) throw new BizException(ResultCode.ORDER_STATUS_INVALID);
         Refund refund = new Refund();
         refund.setRefundNo(OrderNoUtil.genRefundNo());
         refund.setOrderId(order.getId());
@@ -647,16 +671,12 @@ public class OrderServiceImpl implements OrderService {
         refund.setType(1);
         refund.setAmount(order.getPayAmount());
         refund.setReason("商家拒单: " + reason);
-        demoMode.requireMockRefund(order.getPayMethod());
-        completeMockRefund(refund);
+        payments.enqueue(order,refund,LoginContext.sid());
         refundMapper.insert(refund);
-        order.setStatus(OrderStatus.REFUNDED.getCode());
-        order.setPayStatus(2);
+        order.setStatus(7);
         order.setCancelReason(reason);
         orderMapper.updateById(order);
-        addStatusLog(order.getId(), OrderStatus.PENDING_ACCEPT.getCode(), OrderStatus.REFUNDED.getCode(),
-                2, LoginContext.sid(), "商家拒单，模拟退款完成: " + reason);
-        releaseOrderResources(order);
+        addStatusLog(order.getId(),1,7,2,LoginContext.sid(),"商家拒单，等待退款");
     }
 
     @Override
@@ -688,6 +708,7 @@ public class OrderServiceImpl implements OrderService {
         if (pickupCode == null || pickupCode.isBlank() || !pickupCode.strip().equals(order.getPickupCode())) {
             throw new BizException(ResultCode.BIZ_ERROR, "自提码不正确");
         }
+        if(!Integer.valueOf(1).equals(order.getPayStatus())) throw PaymentBook.invalid("请先由商家确认收款");
         order.setStatus(OrderStatus.COMPLETED.getCode());
         order.setFinishedAt(completionTime(order));
         orderMapper.updateById(order);
@@ -702,6 +723,7 @@ public class OrderServiceImpl implements OrderService {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "只能完成配送中的订单");
         }
         int fromStatus = order.getStatus();
+        if(!Integer.valueOf(1).equals(order.getPayStatus())) throw PaymentBook.invalid("请先由商家确认收款");
         order.setStatus(OrderStatus.COMPLETED.getCode());
         order.setFinishedAt(completionTime(order));
         orderMapper.updateById(order);
@@ -730,9 +752,32 @@ public class OrderServiceImpl implements OrderService {
                 || !Integer.valueOf(1).equals(order.getPayStatus())) {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "退款单状态不正确");
         }
-        int originalStatus = refundOriginalStatus(order.getId());
-        demoMode.requireMockRefund(order.getPayMethod());
-        completeMockRefund(refund);
+        if(refund.getStatus()==1) return;
+        int from=refundOriginalStatus(order.getId());
+        if (refund.getAmount().compareTo(order.getPayAmount())<0 && from!=5)
+            throw PaymentBook.invalid("仅已完成的订单支持部分退款");
+        payments.enqueue(order,refund,LoginContext.sid());
+        refundMapper.updateById(refund);
+    }
+
+    @Override
+    @Transactional(rollbackFor=Exception.class)
+    public void finishRefund(PaymentChannel.Result result) {
+        Refund initial=findRefund(result.ref(),false);
+        Order order=lockRefundOrder(initial);
+        Refund refund=findRefund(result.ref(),true);
+        if(refund.getStatus()==3) {
+            var original=payments.find(order.getOrderNo());
+            if (original==null || !original.ref().equals(result.parent()) || !result.paid()
+                    || PaymentBook.cents(refund.getAmount())!=result.cents()
+                    || !java.util.Objects.equals(refund.getRefundTransactionId(),result.trade()))
+                throw PaymentBook.invalid("退款回执与原记录不符");
+            return;
+        }
+        if(refund.getStatus()!=1 || order.getStatus()!=7 || order.getPayStatus()!=1)
+            throw PaymentBook.invalid("退款状态已变化");
+        int originalStatus=refundOriginalStatus(order.getId());
+        payments.finish(order,refund,result);
         refundMapper.updateById(refund);
         BigDecimal total=db.queryForObject(
                 "SELECT COALESCE(SUM(amount),0) FROM refund WHERE order_id=? AND status=3",BigDecimal.class,order.getId());
@@ -742,14 +787,14 @@ public class OrderServiceImpl implements OrderService {
             order.setStatus(originalStatus);
             orderMapper.updateById(order);
             addStatusLog(order.getId(), OrderStatus.REFUNDING.getCode(), originalStatus,
-                    2, LoginContext.sid(), "模拟部分退款完成 "+refund.getAmount());
+                    3, refund.getHandledBy(), "部分退款已确认 "+refund.getAmount());
             return;
         }
         order.setPayStatus(2);
         order.setStatus(OrderStatus.REFUNDED.getCode());
         orderMapper.updateById(order);
         addStatusLog(order.getId(), OrderStatus.REFUNDING.getCode(), OrderStatus.REFUNDED.getCode(),
-                2, LoginContext.sid(), "模拟退款完成");
+                3, refund.getHandledBy(), "退款已确认");
         // 未出库退款可自动归还库存；已出库生鲜的退货入库需另行验收。
         if (originalStatus == OrderStatus.PENDING_ACCEPT.getCode()
                 || originalStatus == OrderStatus.PREPARING.getCode()) {
@@ -828,14 +873,6 @@ public class OrderServiceImpl implements OrderService {
             throw new BizException(ResultCode.ORDER_STATUS_INVALID, "缺少退款前订单状态，请核对订单日志");
         }
         return applyLog.getFromStatus();
-    }
-
-    private void completeMockRefund(Refund refund) {
-        refund.setStatus(3);
-        refund.setRefundChannel("MOCK");
-        refund.setRefundTransactionId("MOCK_REFUND_" + refund.getRefundNo());
-        refund.setHandledBy(LoginContext.sid());
-        refund.setHandledAt(LocalDateTime.now());
     }
 
     private void releaseOrderResources(Order order) {

@@ -1,7 +1,7 @@
 package com.xianguoji.server.module.promo.service.impl;
 
 import com.xianguoji.server.module.shop.service.DeliveryWindows;
-import com.xianguoji.server.common.config.DemoMode;
+import com.xianguoji.server.module.payment.PaymentBook;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -64,7 +64,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
 
     private final com.xianguoji.server.module.catalog.service.Inventory inventory;
     private final com.xianguoji.server.module.shop.mapper.ShopMapper shopMapper;
-    private final DemoMode demoMode;
+    private final PaymentBook payments;
     private final GroupBuyActivityMapper activityMapper;
     private final GroupBuyInstanceMapper instanceMapper;
     private final GroupBuyParticipantMapper participantMapper;
@@ -281,7 +281,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
     }
 
     /**
-     * 拼团失败：取消未支付订单，完成已支付订单的模拟退款，提交后回补缓存库存。
+     * 拼团失败：关闭未支付交易，已付款项由退款任务确认后释放库存。
      */
     private void handleInstanceFailure(GroupBuyInstance inst) {
         List<Order> orders = orderMapper.selectList(
@@ -300,18 +300,16 @@ public class GroupBuyServiceImpl implements GroupBuyService {
             }
 
             boolean alreadyPaid = order.getPayStatus() != null && order.getPayStatus() == 1;
-            if (alreadyPaid) demoMode.requireMockRefund(order.getPayMethod());
-            int targetStatus = alreadyPaid
-                    ? OrderStatus.REFUNDED.getCode()
-                    : OrderStatus.CANCELLED.getCode();
-            String reason = alreadyPaid ? "拼团失败，支付金额已原路退回" : "拼团失败，自动取消";
+            if (!alreadyPaid) payments.close(order);
+            int targetStatus = alreadyPaid ? OrderStatus.REFUNDING.getCode() : OrderStatus.CANCELLED.getCode();
+            String reason = alreadyPaid ? "拼团失败，正在退款" : "拼团失败，自动取消";
 
             int upd = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
                     .eq(Order::getId, order.getId())
                     .eq(Order::getStatus, st)
                     .eq(Order::getPayStatus, order.getPayStatus())
                     .set(Order::getStatus, targetStatus)
-                    .set(Order::getPayStatus, alreadyPaid ? 2 : 0)
+                    .set(Order::getPayStatus, alreadyPaid ? 1 : 0)
                     .set(Order::getCancelReason, reason));
             if (upd == 0) continue;
             if (alreadyPaid) {
@@ -326,11 +324,8 @@ public class GroupBuyServiceImpl implements GroupBuyService {
                     refund.setType(1);
                     refund.setAmount(order.getPayAmount());
                 }
-                refund.setReason("拼团失败，模拟退款完成");
-                refund.setStatus(3);
-                refund.setRefundChannel("MOCK");
-                refund.setRefundTransactionId("MOCK_REFUND_" + refund.getRefundNo());
-                refund.setHandledAt(LocalDateTime.now());
+                refund.setReason("拼团失败");
+                payments.enqueue(order,refund,null);
                 if (existing) refundMapper.updateById(refund); else refundMapper.insert(refund);
             }
 
@@ -343,6 +338,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
                 setRemark(reason);
             }});
 
+            if (alreadyPaid) continue;
             List<OrderItem> items = orderItemMapper.selectList(
                     new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, order.getId()));
             for (OrderItem oi : items) {
@@ -495,7 +491,7 @@ public class GroupBuyServiceImpl implements GroupBuyService {
         order.setDeliveryFee(fee);
         order.setPayAmount(payAmount);
         order.setGroupBuyInstanceId(instanceId);
-        order.setPayMethod(payMethod);
+
         order.setUserRemark(userRemark);
 
         if (order.getDeliveryType() == 2) {

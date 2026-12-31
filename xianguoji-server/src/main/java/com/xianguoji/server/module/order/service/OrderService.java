@@ -12,7 +12,9 @@ public interface OrderService {
 
     String submit(Long uid, OrderSubmitDto dto);
 
-    Object pay(Long uid, String orderNo);
+    com.xianguoji.server.module.order.entity.Order preparePayment(Long uid,String no,String method);
+    void settlePayment(String no,com.xianguoji.server.module.payment.PaymentChannel.Result result,Long staff);
+    void finishRefund(com.xianguoji.server.module.payment.PaymentChannel.Result result);
 
     PageVO<OrderVO> userOrderPage(Long uid, OrderQry qry);
 
