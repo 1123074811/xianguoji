@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "xgj-e2e-" + secrets.token_hex(5)
 PASSWORD = secrets.token_hex(16)
 ENV = dict(os.environ, TEST_PASSWORD=PASSWORD, TEST_JWT=secrets.token_hex(32),
+           TEST_PAY_KEY=secrets.token_hex(32),
+           TEST_PAY_IMAGE=os.environ.get('TEST_PAY_IMAGE','xianguoji-payment:local'),
            TEST_IMAGE=os.environ.get("TEST_IMAGE", "xianguoji-server:local"))
 def loopback_port():
     with socket.socket() as sock:
@@ -50,6 +52,11 @@ services:
       test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 2s
       retries: 20
+  payment:
+    image: ${TEST_PAY_IMAGE}
+    environment:
+      PAYMENT_SECRET: ${TEST_PAY_KEY}
+      PAYMENT_TEST: "1"
   sink:
     image: node:22-alpine
     command: ["node","/sink.js"]
@@ -61,10 +68,14 @@ services:
       mysql: {condition: service_healthy}
       redis: {condition: service_healthy}
       sink: {condition: service_started}
+      payment: {condition: service_healthy}
     ports: ["127.0.0.1::8080"]
     environment:
       TZ: Asia/Shanghai
       SPRING_PROFILES_ACTIVE: prod
+      PAYMENT_MOCK_URL: http://payment:8090
+      PAYMENT_OFFLINE: "true"
+      PAYMENT_SECRET: ${TEST_PAY_KEY}
       BUYER_ALERT_DELAY_MS: "900"
       XIANGUOJI_DEMO_ENABLED: "true"
       SPRING_APPLICATION_JSON: '{"xianguoji":{"init-admin":{"enabled":true},"sms":{"provider":"mock"}}}'
@@ -269,6 +280,18 @@ def browser_refund(no, user, staff_login):
             seller.goto(staff_url+'/login',wait_until='domcontentloaded')
             seller.evaluate("""v=>{localStorage.setItem('admin_token',v.token);
                 localStorage.setItem('admin_info', JSON.stringify(v.userInfo))}""",staff_login)
+            seller.goto(staff_url+'/finance')
+            link = seller.locator('aside a[href="/finance"]')
+            link.wait_for()
+            seller.evaluate('async () => {await document.fonts.ready}')
+            assert link.locator('.material-symbols-outlined').bounding_box()['width'] <= 32
+            assert link.bounding_box()['height'] <= 60
+            seller.get_by_text('核对模拟账单', exact=True).click()
+            seller.get_by_text('共核对 1 笔，发现 0 笔差异', exact=False).wait_for()
+            seller.get_by_text('¥17.00',exact=True).first.wait_for()
+            if evidence:
+                seller.screenshot(path=output/'finance.png')
+            print('PASS finance browser: reconciled one simulation receipt, zero differences',flush=True)
             seller.goto(staff_url+'/campaign')
             seller.get_by_text('用券订单实付',exact=True).wait_for()
             seller.get_by_text('¥17',exact=True).first.wait_for()
@@ -455,6 +478,10 @@ def checkout():
                 'captchaKey':key,'captchaCode':answer})
     staff = staff_login['token']
     print('PASS mock SMS login and test merchant login', flush=True)
+    if os.environ.get('TEST_PAYMENT') == '1':
+        from payment_e2e import run
+        run(user,staff)
+        return
     customers = api('admin/customer/page?size=20',token=staff)
     assert customers['total'] == 1 and customers['list'][0]['orderCount'] == 0
     customer = customers['list'][0]
@@ -527,7 +554,11 @@ def checkout():
     assert sql('SELECT stock,sales FROM product_sku WHERE id=2') == '8\t2'
     assert redis('GET','xgj:stock:sku:2') == '8'
     assert sql('SELECT status FROM user_coupon') == '1'
-    payment = api(order+'/pay',{},user)
+    assert api('u/payment/'+no,token=user)['amount']==17
+    payment = api(order+'/pay',{'payMethod':'MOCK'},user)
+    repeat = api(order+'/pay',{'payMethod':'MOCK'},user)
+    assert repeat['payNo']==payment['payNo'] and repeat['state']=='PAID'
+    print('PASS gateway payment and idempotent replay',flush=True)
     assert payment['payChannel']=='MOCK' and payment['payNo']
     state(1,1)
     sales(2,17)
@@ -704,7 +735,7 @@ def delivery_checks(user,staff):
     no=api('u/order/submit',dict(dto,expectedAmount=24),user)['orderNo']
     order='u/order/'+no
     assert api(order,token=user)['deliveryTime']==slots[0]
-    api(order+'/pay',{},user)
+    api(order+'/pay',{'payMethod':'MOCK'},user)
     api('admin/order/'+no+'/accept',{},staff)
     api('admin/order/'+no+'/ship',dict(deliveryType=2),staff)
     assert api(order,token=user)['status']==3
@@ -804,7 +835,15 @@ def buyer_checks(user,staff):
     wait_alert()
     assert sql("SELECT COUNT(*) FROM message WHERE link_url LIKE '%skuId=2' AND type=3")=='2'
     print('PASS price and restock alerts exactly once, pause and resume',flush=True)
-    sql("UPDATE `order` SET pay_method='MOCK' WHERE id=101")
+    # Historical fixture needs a matching original charge in both ledgers.
+    compose('exec','-T','payment','python','-c',"""
+import sqlite3
+with sqlite3.connect('/ledger/wallet.db') as db:
+    db.execute("INSERT INTO wallet(ref,parent,cents,state,trade) VALUES('fixture101','',2100,'PAID','fixtureTrade101')")
+""")
+    sql("""UPDATE `order` SET pay_method='MOCK',pay_trade_no='fixtureTrade101' WHERE id=101;
+           INSERT INTO payment_order(order_no,pay_no,channel,cents,state,trade_no)
+           VALUES('RECONCILE','fixture101','MOCK',2100,'PAID','fixtureTrade101')""")
     claim=dict(orderNo='RECONCILE',type=1,orderItemId=102,quantity=1,reason='Bad fruit')
     first=api('u/refund',claim,user)['refundNo']
     api('admin/refund/'+first+'/reject',dict(reason='Need evidence'),staff)
@@ -891,7 +930,9 @@ def browser_pickup(user, staff_login):
             assert seller.get_by_text('123456',exact=True).count()==0
             seller.get_by_text('核销自提码',exact=True).first.click()
             seller.get_by_placeholder('输入自提码').fill('123456')
-            seller.get_by_text('核销',exact=True).last.click()
+            with seller.expect_response(lambda r:r.url.endswith('/api/admin/order/SERVICE4/pickup-verify')) as verified:
+                seller.get_by_text('核销',exact=True).last.click()
+            assert verified.value.json()['code']==0
             seller.get_by_text('已核销',exact=True).first.wait_for()
             buyer.reload()
             buyer.get_by_text('已完成',exact=True).first.wait_for()
@@ -901,6 +942,7 @@ def browser_pickup(user, staff_login):
                 seller.locator('div.bg-white').filter(has_text='订单进度').last.screenshot(path=output/'merchant-collected.png')
             print('PASS browser: pickup code, request, merchant inbox, reply, verification and buyer sees completed',flush=True)
             browser_checkout(buyer,user_url,user,output)
+            browser_offline(buyer,seller,user_url,staff_url,user,staff_login['token'],output)
         finally:
             browser.close()
 
@@ -951,7 +993,13 @@ def browser_checkout(buyer,user_url,user,output):
     result=response.value.json()
     assert result['code']==0,result.get('code')
     no=result['data']['orderNo']
+    buyer.get_by_text('确认模拟支付',exact=True).first.wait_for()
+    snap('cashier')
+    awaiting=api('u/order/'+no,token=user)
+    assert awaiting['status']==0 and awaiting['payStatus']==0 and awaiting['payAmount']==17
+    buyer.get_by_text('确认模拟支付',exact=True).first.click()
     buyer.get_by_text('模拟支付成功',exact=True).first.wait_for()
+    snap('cashier-paid')
     assert buyer.locator('.price-box .price').inner_text()=='17.00'
     paid=api('u/order/'+no,token=user)
     assert paid['status']==1 and paid['payStatus']==1 and paid['payAmount']==17
@@ -960,6 +1008,44 @@ def browser_checkout(buyer,user_url,user,output):
     assert sql("SELECT status FROM user_coupon WHERE coupon_id=1")=='1'
     assert not api('u/cart/list',token=user)['items']
     print('PASS browser: checkout, select store, coupon, submit, mock pay 17, cart emptied, stock 8',flush=True)
+
+def browser_offline(buyer,seller,user_url,staff_url,user,staff,output):
+    time.sleep(5.2)
+    dto=dict(deliveryType=2,pickupPointId=1,directBuy=dict(skuId=2,quantity=1))
+    dto['expectedAmount']=str(api('u/order/preview',dto,user)['payAmount'])
+    no=api('u/order/submit',dto,user)['orderNo']
+    buyer.goto(user_url+'/#/pagesB/order-detail/index?orderNo='+no)
+    buyer.reload()
+    buyer.get_by_text('继续付款',exact=True).first.click()
+    buyer.get_by_text('到店付款',exact=True).first.click()
+    buyer.get_by_text('确认到店付款',exact=True).first.click()
+    buyer.get_by_text('订单已提交，到店付款',exact=True).first.wait_for()
+    if os.environ.get('TEST_EVIDENCE')=='1':
+        buyer.wait_for_timeout(350)
+        buyer.screenshot(path=output/'offline.png')
+    path='admin/order/'+no
+    assert api(path,token=staff)['payStatus']==0
+    api(path+'/accept',{},staff)
+    api(path+'/ship',dict(deliveryType=2),staff)
+    seller.goto(staff_url+'/orders/'+no)
+    collect=seller.get_by_text('确认线下收款',exact=True).first
+    collect.wait_for()
+    assert not seller.get_by_text('核销自提码',exact=True).count()
+    seller.get_by_text('线下待收款',exact=True).first.wait_for()
+    collect.click()
+    ack=seller.get_by_text('已收到款项',exact=True).first
+    ack.wait_for()
+    if os.environ.get('TEST_EVIDENCE')=='1':
+        seller.wait_for_timeout(350)
+        seller.screenshot(path=output/'confirm-collection.png')
+    ack.click()
+    seller.get_by_text('核销自提码',exact=True).first.wait_for()
+    assert api(path,token=staff)['payStatus']==1
+    seller.get_by_text('线下已收款',exact=True).first.wait_for()
+    if os.environ.get('TEST_EVIDENCE')=='1':
+        seller.wait_for_timeout(350)
+        seller.screenshot(path=output/'after-collection.png')
+    print('PASS browser: resume pending order, choose pay in store, staff acknowledgement unlocks pickup verification',flush=True)
 
 def verify_demo_disabled():
     """Restart only the isolated API with the normal prod default and the same test data."""
@@ -1053,7 +1139,7 @@ if __name__ == '__main__':
             assert base.startswith('http://127.0.0.1:')
             print('PASS isolated stack ready',flush=True)
             checkout()
-            if not browser_mode and os.environ.get('TEST_INTENT')!='baseline' and os.environ.get('TEST_AGENT')!='1' and os.environ.get('TEST_CART')!='1':
+            if not browser_mode and os.environ.get('TEST_PAYMENT')!='1' and os.environ.get('TEST_INTENT')!='baseline' and os.environ.get('TEST_AGENT')!='1' and os.environ.get('TEST_CART')!='1':
                 alert_test()
                 verify_demo_disabled()
         except Exception:
