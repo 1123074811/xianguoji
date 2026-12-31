@@ -11,10 +11,17 @@ function Invoke-CheckedCommand {
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $root
 try {
+    if (!(Select-String -LiteralPath '.env' -Pattern '^PAYMENT_SECRET=' -Quiet)) {
+        $random = [byte[]]::new(32)
+        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $rng.GetBytes($random) } finally { $rng.Dispose() }
+        $key = [Convert]::ToBase64String($random)
+        [IO.File]::AppendAllText((Join-Path $root '.env'), "`nPAYMENT_SECRET=$key`n")
+    }
     & (Join-Path $PSScriptRoot 'prepare-chat-model.ps1')
     Invoke-CheckedCommand docker @('compose','config','-q')
     if ($Rebuild) {
-        Invoke-CheckedCommand docker @('compose','build','intent')
+        Invoke-CheckedCommand docker @('compose','build','intent','payment')
         # Separate builds also work on Docker Desktop with non-ASCII project paths.
         Push-Location xianguoji-server
         try {
@@ -65,7 +72,7 @@ try {
     Invoke-CheckedCommand docker @('compose','up','-d','--no-build','--wait','--wait-timeout','180','mysql')
     # Existing volumes skip init scripts. Preserve Chinese text in Windows PowerShell pipelines.
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-    Get-Content -LiteralPath @('database/migrations/V20261228__buyer.sql','database/migrations/V20261229__closure.sql','database/migrations/V20261230__staff_session.sql','database/migrations/V20261231__chat_tools.sql','database/migrations/V20270101__buyer_policies.sql','database/migrations/V20270102__group_checkout.sql') -Raw -Encoding UTF8 |
+    Get-Content -LiteralPath @('database/migrations/V20261228__buyer.sql','database/migrations/V20261229__closure.sql','database/migrations/V20261230__staff_session.sql','database/migrations/V20261231__chat_tools.sql','database/migrations/V20270101__buyer_policies.sql','database/migrations/V20270102__group_checkout.sql','database/migrations/V20270103__payments.sql') -Raw -Encoding UTF8 |
         docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot xianguoji'
     if ($LASTEXITCODE -ne 0) { throw 'Buyer schema migration failed' }
     Invoke-CheckedCommand docker @('compose','up','-d','--no-build','--wait','--wait-timeout','180')

@@ -1,0 +1,64 @@
+CREATE TABLE IF NOT EXISTS payment_order (
+  order_no VARCHAR(48) PRIMARY KEY,
+  pay_no VARCHAR(32) NOT NULL UNIQUE,
+  channel VARCHAR(16) NOT NULL,
+  cents BIGINT NOT NULL,
+  state VARCHAR(16) NOT NULL,
+  trade_no VARCHAR(80) UNIQUE,
+  staff_id BIGINT,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY pay_pending(state,updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS payment_attempt (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  pay_no VARCHAR(32) NOT NULL,
+  action VARCHAR(24) NOT NULL,
+  result VARCHAR(32) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY attempt_no(pay_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS payment_notify (
+  event_id VARCHAR(128) PRIMARY KEY,
+  pay_no VARCHAR(32) NOT NULL,
+  received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS payment_refund (
+  refund_no VARCHAR(32) PRIMARY KEY,
+  order_no VARCHAR(48) NOT NULL,
+  channel VARCHAR(16) NOT NULL,
+  cents BIGINT NOT NULL,
+  state VARCHAR(16) NOT NULL,
+  trade_no VARCHAR(80),
+  staff_id BIGINT,
+  retries INT NOT NULL DEFAULT 0,
+  next_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY refund_pending(state,next_at),
+  KEY refund_order(order_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS payment_bill (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  checked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  checked_count INT NOT NULL,
+  differences INT NOT NULL,
+  staff_id BIGINT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS payment_exception (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  bill_id BIGINT,
+  reference_no VARCHAR(80) NOT NULL,
+  reason VARCHAR(80) NOT NULL,
+  expected_cents BIGINT,
+  actual_cents BIGINT,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resolved_at DATETIME,
+  staff_id BIGINT,
+  note VARCHAR(160),
+  KEY payment_open(resolved_at,reference_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
