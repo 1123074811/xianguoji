@@ -99,6 +99,7 @@ async function toggleOpenStatus() {
 
 const menus = computed(() => [
   { name: '控制面板', path: '/dashboard', icon: 'dashboard' },
+  { name: '收款与对账', path: '/finance', icon: 'payments' },
   { name: '订单管理', path: '/orders', icon: 'shopping_cart' },
   { name: '商品管理', path: '/goods', icon: 'inventory_2' },
   { name: '营销中心', path: '/campaign', icon: 'campaign' },
@@ -107,7 +108,8 @@ const menus = computed(() => [
   { name: '在线客服', path: '/chat', icon: 'support_agent' },
   { name: '配送设置', path: '/shipping', icon: 'local_shipping' },
   { name: '系统设置', path: '/settings', icon: 'settings' }
-].filter(menu=>menu.path!=='/chat' || ['admin','owner'].includes(adminStore.staffRole)))
+].filter(menu=>menu.path !== '/finance' || ['owner','admin','finance'].includes(adminStore.staffRole))
+ .filter(menu=>menu.path!=='/chat' || ['admin','owner'].includes(adminStore.staffRole)))
 
 const isActive = (path: string) => {
   return route.path.startsWith(path)

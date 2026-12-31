@@ -123,7 +123,9 @@
                   <span class="text-[11px] text-on-surface-variant">共 {{ order.items.length }} 项 / {{ totalQuantity(order.items) }} 件</span>
                 </div>
               </td>
-              <td class="px-stack-md py-3 text-right font-label-bold">¥{{ order.payAmount }}</td>
+              <td class="px-stack-md py-3 text-right font-label-bold">¥{{ order.payAmount }}
+                <button v-if="order.payMethod==='OFFLINE' && !order.payStatus && order.status<5" class="block ml-auto text-xs text-amber-700" @click="$router.push('/orders/'+order.orderNo)">线下待收款 ›</button>
+              </td>
               <td class="px-stack-md py-3 text-center">
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700">
                   <span class="material-symbols-outlined text-[14px]">{{ order.deliveryType === 1 ? 'local_shipping' : 'storefront' }}</span>
@@ -165,7 +167,7 @@
                   <PopInput
                     v-if="order.status === 1 && (!order.groupBuyInstanceId || order.groupBuyInstance?.status===2)"
                     title="拒单原因"
-                    :message="`拒单 ${order.orderNo} 后金额将原路退回，请填写拒单原因。`"
+                    :message="`拒单 ${order.orderNo} 后将释放库存，已付款订单需退款。请填写拒单原因。`"
                     placeholder="请输入拒单原因"
                     type="danger"
                     confirm-text="确认拒单"
@@ -173,7 +175,7 @@
                     @confirm="rejectOrder(order, $event)"
                   >
                     <button
-                      title="拒单（订单将关闭，金额原路退回）"
+                      title="拒单（已付款订单需退款）"
                       class="w-8 h-8 flex items-center justify-center rounded-full bg-red-500 text-white hover:bg-red-600 transition-colors shadow-sm"
                     >
                       <span class="material-symbols-outlined text-[18px]">close</span>
@@ -186,7 +188,7 @@
                   >
                     标记发货
                   </button>
-                  <Popconfirm v-if="order.status === 3" title="确认送达" :message="`确认订单 ${order.orderNo} 已送达？`" type="info" confirm-text="确认" placement="left" @confirm="completeOrder(order)">
+                  <Popconfirm v-if="order.status === 3 && order.payStatus === 1" title="确认送达" :message="`确认订单 ${order.orderNo} 已送达？`" type="info" confirm-text="确认" placement="left" @confirm="completeOrder(order)">
                     <button class="px-3 py-1.5 bg-primary text-white text-xs font-bold rounded-lg hover:bg-primary-container">确认送达</button>
                   </Popconfirm>
                   <button

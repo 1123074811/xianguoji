@@ -44,8 +44,8 @@
         <p v-else-if="order.status === 8">已退款 ¥{{ order.payAmount }}</p>
         <p v-else>{{ order.cancelReason || '订单已取消' }}</p>
       </div>
-      <div v-else class="flex items-center justify-between">
-        <div v-for="(step, i) in progressSteps" :key="i" class="flex-1 flex items-center">
+      <div v-else class="flex items-start justify-between overflow-x-auto">
+        <div v-for="(step, i) in progressSteps" :key="i" class="flex-1 flex items-start min-w-[112px]">
           <div class="flex flex-col items-center flex-1">
             <div class="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold"
               :class="step.completed ? 'bg-primary text-white' : step.current ? 'bg-primary/20 text-primary border-2 border-primary' : 'bg-slate-100 text-slate-400'">
@@ -53,9 +53,9 @@
               <span v-else>{{ i + 1 }}</span>
             </div>
             <span class="text-xs font-medium mt-2" :class="step.completed || step.current ? 'text-primary' : 'text-slate-400'">{{ step.label }}</span>
-            <span class="text-[10px] text-slate-400">{{ step.time || '' }}</span>
+            <span class="text-[11px] text-slate-500 whitespace-nowrap" :title="step.time ? orderTime(step.time) : ''">{{ step.time ? orderTime(step.time).slice(5,16) : '' }}</span>
           </div>
-          <div v-if="i < progressSteps.length - 1" class="h-0.5 flex-1 mx-2" :class="step.completed ? 'bg-primary' : 'bg-slate-200'"></div>
+          <div v-if="i < progressSteps.length - 1" class="h-0.5 flex-1 mt-5 mx-2" :class="step.completed ? 'bg-primary' : 'bg-slate-200'"></div>
         </div>
       </div>
     </div>
@@ -136,7 +136,7 @@
             <div v-if="Number(order.couponAmount) > 0" class="flex justify-between"><span class="text-slate-500">优惠券</span><span class="text-error">-¥{{ order.couponAmount }}</span></div>
             <div v-if="Number(order.discountAmount) > 0" class="flex justify-between"><span class="text-slate-500">满减</span><span class="text-error">-¥{{ order.discountAmount }}</span></div>
             <div class="flex justify-between pt-2 border-t border-slate-200 font-bold text-base">
-              <span>实付金额</span><span class="text-primary">¥{{ order.payAmount }}</span>
+              <span>{{ order.payStatus === 0 ? '订单金额' : '实付金额' }}</span><span class="text-primary">¥{{ order.payAmount }}</span>
             </div>
           </div>
         </div>
@@ -146,7 +146,12 @@
     <!-- Bottom Action Bar -->
     <div class="fixed bottom-0 right-0 left-60 h-20 bg-white border-t border-slate-200 px-gutter flex items-center justify-end gap-gutter z-50">
       <button class="px-6 py-2.5 rounded-lg border border-slate-200 text-slate-600 font-label-bold hover:bg-slate-50" @click="$router.push('/orders')">返回列表</button>
-      <template v-if="order.status === 7 && order.refundNo && ['owner', 'admin', 'finance'].includes(admin.staffRole)">
+      <Popconfirm v-if="order.payStatus===0 && order.payMethod==='OFFLINE' && [3,4].includes(order.status) && ['owner','admin','finance'].includes(admin.staffRole)"
+        title="确认线下收款" type="info" :message="'已实际收到 ¥' + Number(order.payAmount).toFixed(2) + '？确认后将登记收款。'" confirm-text="已收到款项" placement="top" @confirm="collect">
+        <button class="px-6 py-2.5 rounded-lg bg-primary text-white">确认线下收款</button>
+      </Popconfirm>
+      <span v-if="order.status===7 && order.refundStatus===1">退款已批准，等待{{order.payMethod==='OFFLINE'?'财务登记退款':'渠道确认'}}</span>
+      <template v-if="order.status === 7 && order.refundStatus===0 && order.refundNo && ['owner', 'admin', 'finance'].includes(admin.staffRole)">
         <PopInput title="拒绝退款" message="请填写拒绝原因" placeholder="拒绝原因" type="danger" confirm-text="确认拒绝" placement="top" @confirm="reviewRefund(false, $event)">
           <button :disabled="reviewing" class="px-6 py-2.5 rounded-lg border border-error text-error">拒绝退款</button>
         </PopInput>
@@ -155,14 +160,14 @@
         </Popconfirm>
       </template>
       <button v-if="order.status === 1 && (!order.groupBuyInstanceId || order.groupBuyInstance?.status===2)" class="px-6 py-2.5 rounded-lg border border-primary text-primary font-label-bold hover:bg-primary/5" @click="onAccept">接单</button>
-      <PopInput v-if="order.status === 1 && (!order.groupBuyInstanceId || order.groupBuyInstance?.status===2)" title="拒单原因" :message="`拒单 ${order.orderNo} 后金额将原路退回，请填写拒单原因。`" placeholder="请输入拒单原因" type="danger" confirm-text="确认拒单" placement="top" @confirm="onReject($event)">
+      <PopInput v-if="order.status === 1 && (!order.groupBuyInstanceId || order.groupBuyInstance?.status===2)" title="拒单原因" :message="`拒单 ${order.orderNo} 后将释放库存，已付款订单需退款。请填写拒单原因。`" placeholder="请输入拒单原因" type="danger" confirm-text="确认拒单" placement="top" @confirm="onReject($event)">
         <button class="px-6 py-2.5 rounded-lg border border-error text-error font-label-bold hover:bg-error/5">拒单</button>
       </PopInput>
       <button v-if="order.status === 2" class="px-10 py-2.5 rounded-lg bg-primary text-white font-label-bold shadow-md hover:bg-primary-container" @click="onShip">标记发货</button>
-      <PopInput v-if="order.deliveryType === 2 && order.status === 4" title="核销自提码" message="请输入用户出示的自提码进行核销。" placeholder="输入自提码" type="info" confirm-text="核销" placement="top" @confirm="onPickupVerify($event)">
+      <PopInput v-if="order.deliveryType === 2 && order.status === 4 && order.payStatus === 1" title="核销自提码" message="请输入用户出示的自提码进行核销。" placeholder="输入自提码" type="info" confirm-text="核销" placement="top" @confirm="onPickupVerify($event)">
         <button class="px-10 py-2.5 rounded-lg bg-primary text-white font-label-bold shadow-md">核销自提码</button>
       </PopInput>
-      <Popconfirm v-if="order.status === 3" title="确认送达" :message="`确认订单 ${order.orderNo} 已送达？`" type="info" confirm-text="确认" placement="top" @confirm="onComplete">
+      <Popconfirm v-if="order.status === 3 && order.payStatus === 1" title="确认送达" :message="`确认订单 ${order.orderNo} 已送达？`" type="info" confirm-text="确认" placement="top" @confirm="onComplete">
         <button class="px-10 py-2.5 rounded-lg bg-primary text-white font-label-bold shadow-md hover:bg-primary-container">确认送达</button>
       </Popconfirm>
     </div>
@@ -216,12 +221,20 @@ const progressSteps = computed(() => {
   const o = order.value;
   const s = o.status;
   const pickup = o.deliveryType === 2;
+  const offline = o.payMethod === 'OFFLINE';
+  const payment = {
+    label: offline ? (o.payStatus ? '线下已收款' : '线下待收款') : (o.payMethod === 'ZERO' ? '无需付款' : '支付'),
+    time: o.payTime || '',
+    completed: o.payStatus === 1,
+    current: offline ? !o.payStatus && (s === 3 || s === 4) : s === 0
+  };
   return [
     { label: '下单成功', time: o.createdAt, completed: true, current: false },
-    { label: '支付', time: o.payTime || '', completed: o.payStatus === 1, current: s === 0 },
+    ...offline ? [] : [payment],
     { label: '商家接单', time: '', completed: s >= 2, current: s === 1 },
     { label: '备货中', time: '', completed: s >= 3, current: s === 2 },
-    { label: pickup ? '待自提' : '配送中', time: o.deliveredAt || '', completed: s === 5, current: s === 3 || s === 4 },
+    { label: pickup ? '待自提' : '配送中', time: o.deliveredAt || '', completed: s === 5 || offline && (s === 3 || s === 4), current: !offline && (s === 3 || s === 4) },
+    ...offline ? [payment] : [],
     { label: pickup ? '已核销' : '已送达', time: o.finishedAt || '', completed: s === 5, current: false },
   ];
 });
@@ -230,6 +243,13 @@ async function replyRequest(text:string) {
   if (!order.value) return;
   await adminOrderApi.fulfillment(order.value.orderNo, text);
   await load();
+}
+
+async function collect() {
+  if (!order.value) return;
+  await request({ url: '/api/admin/payment/' + order.value.orderNo + '/collect', method: 'POST' });
+  await load();
+  toast.success('线下收款已登记');
 }
 
 async function load() {
